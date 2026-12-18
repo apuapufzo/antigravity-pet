@@ -6,6 +6,10 @@
 
 ### 界面预览（均使用脱敏演示数据渲染）
 
+| 桌面宠物与单击指标浮卡 | 快捷派发任务浮窗 |
+| :---: | :---: |
+| ![桌面宠物与单击指标浮卡](docs/screenshots/pet-hover-card.png) | ![快捷派发任务浮窗](docs/screenshots/quick-dispatch.png) |
+
 | 桌面宠物与伴侣成长预览 | 官方配额与上下文监控 |
 | :---: | :---: |
 | ![桌面宠物与伴侣成长预览](docs/screenshots/desktop-pet-preview.png) | ![官方配额与上下文监控](docs/screenshots/metrics-quota.png) |
