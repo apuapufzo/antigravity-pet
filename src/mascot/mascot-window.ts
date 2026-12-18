@@ -1,0 +1,293 @@
+/**
+ * 客户端输入框上方轻量像素吉祥物控制器（mascot.html）
+ *
+ * 与桌面宠物完全独立配置：
+ * - 支持独立选角（默认内置紧凑 atom-bot）、独立缩放与透明度
+ * - 自动跟随 Antigravity / Antigravity IDE 窗口底部贴合
+ * - 支持直接拖拽微调位置，自动按宿主 Bundle ID 持久化相对偏移
+ */
+
+import { SpriteAnimator } from "../shared/animator";
+import { getBridge } from "../shared/bridge";
+import type {
+  AppConfig,
+  PersonaBubblePayload,
+  PetLibraryItem,
+  PetStateName,
+  PetStatePayload,
+} from "../shared/protocol";
+import { STATE_COLORS, STATE_LABELS } from "../shared/tool-labels";
+
+const DRAG_THRESHOLD = 4;
+const bridge = getBridge();
+const canvas = document.getElementById("mascot-canvas") as HTMLCanvasElement;
+const bubbleEl = document.getElementById("mini-bubble") as HTMLDivElement;
+const dotEl = document.getElementById("mini-dot") as HTMLSpanElement;
+const textEl = document.getElementById("mini-text") as HTMLSpanElement;
+
+let animator: SpriteAnimator | null = null;
+let config: AppConfig | null = null;
+let library: PetLibraryItem[] = [];
+let loadedPetId = "";
+let latestState: PetStatePayload = {
+  state: "idle",
+  detailText: "空闲",
+  client: "antigravity",
+  hostFrontmost: false,
+  lowQuota: false,
+  updatedAt: Date.now(),
+};
+let hideTimer: number | null = null;
+
+/**
+ * 调整紧凑气泡位置紧贴精灵右侧。
+ * @returns 无返回值
+ */
+function positionBubble(): void {
+  const rect = canvas.getBoundingClientRect();
+  bubbleEl.style.left = `${Math.round(rect.width + 6)}px`;
+}
+
+/**
+ * 应用吉祥物不透明度。
+ * @param state 当前有效状态
+ * @returns 无返回值
+ */
+function applyOpacity(state: PetStateName): void {
+  if (!config) return;
+  const base = config.promptMascot.opacity;
+  const eff = state === "sleep" ? base * config.promptMascot.sleepOpacity : base;
+  canvas.style.opacity = String(Math.max(0.05, Math.min(1, eff)));
+}
+
+/**
+ * 加载或更新吉祥物精灵资源。
+ * @param petId 选中的宠物 ID
+ * @returns Promise<void>
+ */
+async function ensureMascotLoaded(petId: string): Promise<void> {
+  if (!config) return;
+  if (library.length === 0) {
+    library = await bridge.listPets();
+  }
+  const item = library.find((p) => p.id === petId) ?? library[0];
+  if (!item) return;
+
+  if (!animator) {
+    animator = new SpriteAnimator(canvas, config.promptMascot.scale);
+  }
+  if (loadedPetId !== item.id) {
+    loadedPetId = item.id;
+    await animator.load(item.manifest, item.sheetUrl);
+  } else {
+    animator.applyScale(config.promptMascot.scale);
+  }
+  positionBubble();
+  animator.setState(latestState.state, false);
+  applyOpacity(latestState.state);
+}
+
+/**
+ * 刷新紧凑气泡状态。
+ * @param payload 状态载荷
+ * @param force 是否强制短时展示
+ * @returns 无返回值
+ */
+function renderBubble(payload: PetStatePayload, force = false): void {
+  if (!config || !config.promptMascot.bubbleEnabled) {
+    bubbleEl.classList.remove("visible");
+    return;
+  }
+  const label =
+    config.promptMascot.showToolDetail && payload.detailText
+      ? payload.detailText
+      : STATE_LABELS[payload.state] || payload.state;
+
+  textEl.textContent = label;
+  dotEl.style.background = STATE_COLORS[payload.state] || "#8e8e93";
+  positionBubble();
+
+  const shouldAlwaysShow = payload.state !== "idle" && payload.state !== "sleep";
+  if (force || shouldAlwaysShow) {
+    bubbleEl.classList.add("visible");
+    if (hideTimer) window.clearTimeout(hideTimer);
+    if (!shouldAlwaysShow) {
+      hideTimer = window.setTimeout(() => {
+        bubbleEl.classList.remove("visible");
+      }, 2400);
+    }
+  } else {
+    bubbleEl.classList.remove("visible");
+  }
+}
+
+/**
+ * 绑定吉祥物拖拽微调与互动手势。
+ * @returns 无返回值
+ */
+function bindInteractions(): void {
+  let pointerDown = false;
+  let posReady = false;
+  let dragging = false;
+  let startScreenX = 0;
+  let startScreenY = 0;
+  let winStartX = 0;
+  let winStartY = 0;
+  let lastTargetX = 0;
+  let lastTargetY = 0;
+
+  /** 重置拖拽状态，避免跨窗失焦导致后续点击无响应 */
+  const resetPointerState = (): void => {
+    const wasDragging = dragging;
+    pointerDown = false;
+    posReady = false;
+    dragging = false;
+    if (wasDragging) {
+      void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
+      void bridge.setIgnoreMouseEvents("mascot", true);
+    }
+  };
+
+  canvas.addEventListener("mousedown", async (e) => {
+    if (e.button === 2) return;
+    pointerDown = true;
+    posReady = false;
+    dragging = false;
+    startScreenX = e.screenX;
+    startScreenY = e.screenY;
+    const pos = await bridge.getWindowPosition("mascot");
+    if (!pointerDown) return;
+    if (pos) {
+      winStartX = pos.x;
+      winStartY = pos.y;
+      lastTargetX = pos.x;
+      lastTargetY = pos.y;
+      posReady = true;
+    }
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!pointerDown || !posReady) return;
+    const dx = e.screenX - startScreenX;
+    const dy = e.screenY - startScreenY;
+    if (!dragging && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
+      dragging = true;
+      void bridge.setHoverCardVisible("mascot", false);
+    }
+    if (dragging) {
+      lastTargetX = winStartX + dx;
+      lastTargetY = winStartY + dy;
+      void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, false);
+    }
+  });
+
+  window.addEventListener("mouseup", (e) => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    posReady = false;
+    if (dragging) {
+      dragging = false;
+      void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
+      return;
+    }
+    if (e.button !== 0) return;
+
+    if (e.altKey) {
+      animator?.setState("happy", false);
+      renderBubble({ ...latestState, state: "happy", detailText: "开心 ♪" }, true);
+      return;
+    }
+    if (e.shiftKey) {
+      void bridge.cyclePetSkin("mascot");
+      return;
+    }
+    animator?.triggerBounce();
+    void bridge.toggleInfoCard("mascot");
+  });
+
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    void bridge.setHoverCardVisible("mascot", false);
+    void bridge.showPetContextMenu("mascot");
+  });
+
+  canvas.addEventListener("mouseenter", () => {
+    void bridge.setIgnoreMouseEvents("mascot", false);
+    renderBubble(latestState, true);
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    if (!dragging) {
+      void bridge.setIgnoreMouseEvents("mascot", true);
+    }
+  });
+
+  window.addEventListener("blur", resetPointerState);
+}
+
+/**
+ * 启动初始化吉祥物窗口。
+ * @returns Promise<void>
+ */
+async function bootstrap(): Promise<void> {
+  bindInteractions();
+  config = await bridge.getConfig();
+  library = await bridge.listPets();
+  latestState = await bridge.getPetState();
+  await ensureMascotLoaded(config.promptMascot.pet);
+  renderBubble(latestState, false);
+
+  bridge.onStateUpdate((payload) => {
+    latestState = payload;
+    animator?.setState(payload.state, false);
+    applyOpacity(payload.state);
+    renderBubble(payload, false);
+  });
+
+  // 仅当用户关闭了桌面宠物、只启用输入框吉祥物时，才在吉祥物侧展示极短情境提示，避免遮挡输入框
+  bridge.onPersonaBubble((payload: PersonaBubblePayload) => {
+    if (!config || config.desktopPet.visible) return;
+    if (!payload.isPreview) {
+      if (!config.promptMascot.bubbleEnabled || !config.growth?.personaBubblesEnabled) {
+        return;
+      }
+      if ((payload.kind === "levelup" || payload.kind === "title_change") && !config.growth.enabled) {
+        return;
+      }
+    }
+    if (payload.animation === "levelup") {
+      animator?.triggerLevelUpCelebration();
+    } else if (payload.animation === "title") {
+      animator?.triggerTitleUnlockCelebration();
+    } else if (payload.animation === "happy") {
+      animator?.setState("happy", false);
+    }
+    textEl.textContent = payload.shortText;
+    dotEl.style.background =
+      payload.kind === "levelup" || payload.kind === "title_change"
+        ? STATE_COLORS.happy
+        : payload.kind === "low_quota"
+          ? STATE_COLORS.blocked
+          : STATE_COLORS.needs_input;
+    positionBubble();
+    bubbleEl.classList.add("visible");
+    if (hideTimer) window.clearTimeout(hideTimer);
+    hideTimer = window.setTimeout(() => {
+      bubbleEl.classList.remove("visible");
+      if (payload.animation === "happy" || payload.animation === "levelup") {
+        animator?.setState(latestState.state, false);
+      }
+    }, 3600);
+  });
+
+  bridge.onConfigUpdate(async (nextCfg) => {
+    config = nextCfg;
+    if (!library.some((p) => p.id === config!.promptMascot.pet)) {
+      library = await bridge.listPets();
+    }
+    await ensureMascotLoaded(config.promptMascot.pet);
+    renderBubble(latestState, false);
+  });
+}
+
+void bootstrap();

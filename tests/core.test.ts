@@ -1,0 +1,583 @@
+/**
+ * Antigravity Pet 核心模块单元测试
+ * 覆盖：宠物清单兼容层、动画交替算法、工具状态映射、配额与 transcript 解析、Hooks 合并安装、窗口锚点反推。
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildAccountProfileFromEmail } from "../electron/account";
+import { adaptAccentForTheme, extractPaletteFromPixels } from "../src/dashboard/color-extract";
+import {
+  classifyCompanionTitle,
+  computeCompanionGrowth,
+  resolveLevelFromXp,
+  xpRequiredForLevel,
+} from "../electron/growth";
+import {
+  buildHookSpec,
+  inspectHooksStatus,
+  installHooks,
+  uninstallHooks,
+} from "../electron/hooks-installer";
+import {
+  computeEffectiveState,
+  extractStructuredQuestions,
+  extractToolCommandPreview,
+} from "../electron/ipc-server";
+import { computeContextMetrics, parseAgyUsageOutput, parseTranscriptMetrics } from "../electron/metrics";
+import {
+  calcCacheHitRate,
+  estimateCallCostUsd,
+  parseTranscriptEntries,
+  parseTranscriptEntriesAsync,
+  splitModelAndEffort,
+} from "../electron/stats-store";
+import { parseAgyModelsOutput } from "../electron/task-dispatcher";
+import { groupAvailableModels } from "../src/dispatch/dispatch-window";
+import {
+  computeAnchorOffsetFromScreen,
+  computeMascotPosition,
+  selectTrackedHostWindow,
+} from "../electron/window-tracker";
+import { pickFrameSpec } from "../src/shared/animator";
+import { isCodexFormat, normalizePetManifest } from "../src/shared/compat";
+import { mapToolCallToPetState } from "../src/shared/tool-labels";
+
+describe("compat 宠物清单兼容层", () => {
+  it("应正确识别并转换 Codex 精简格式（wali）并补齐全部细分状态", () => {
+    const raw = {
+      id: "tiko",
+      displayName: "Tiko",
+      description: "tiny yellow robot",
+      spritesheetPath: "spritesheet.webp",
+    };
+    expect(isCodexFormat(raw)).toBe(true);
+    const manifest = normalizePetManifest(raw, "wali");
+    expect(manifest.frame).toEqual([192, 208]);
+    expect(manifest.display_name).toBe("Tiko");
+    expect(manifest.states.thinking.row).toBe(8);
+    expect(manifest.states.coding.row).toBe(7);
+    expect(manifest.states.command.alt?.row).toBe(2);
+    expect(manifest.states.needs_input.row).toBe(6);
+  });
+
+  it("应保留扩展格式（atom-bot）的自定义帧尺寸", () => {
+    const raw = {
+      version: 2,
+      id: "atom-bot",
+      display_name: "星核机灵",
+      frame: [96, 96] as [number, number],
+      cols: 8,
+      rows: 9,
+      sheet: "spritesheet.png",
+      states: {
+        idle: { row: 0, frames: 6, fps: 6 },
+      },
+    };
+    expect(isCodexFormat(raw)).toBe(false);
+    const manifest = normalizePetManifest(raw, "atom-bot");
+    expect(manifest.frame).toEqual([96, 96]);
+    expect(manifest.sheet).toBe("spritesheet.png");
+  });
+});
+
+describe("animator 交替行选择", () => {
+  it("应按 altEverySeconds 周期在主行与备选行之间交替", () => {
+    const base = {
+      row: 1,
+      frames: 8,
+      fps: 10,
+      alt: { row: 2, frames: 8, fps: 12 },
+      altEverySeconds: 3,
+    };
+    expect(pickFrameSpec(base, 0).spec.row).toBe(1);
+    expect(pickFrameSpec(base, 2999).spec.row).toBe(1);
+    expect(pickFrameSpec(base, 3000).spec.row).toBe(2);
+    expect(pickFrameSpec(base, 6000).spec.row).toBe(1);
+  });
+});
+
+describe("tool-labels 工具明细映射", () => {
+  it("应准确区分读取、编写、命令与提问工具", () => {
+    const read = mapToolCallToPetState("read_file", { Path: "/a/b/main.ts" });
+    expect(read.state).toBe("reading");
+    expect(read.detail).toContain("main.ts");
+
+    const edit = mapToolCallToPetState("edit_file", { Path: "/a/b/pet.ts" });
+    expect(edit.state).toBe("coding");
+    expect(edit.detail).toContain("编辑");
+
+    const cmd = mapToolCallToPetState("run_command", { toolSummary: "执行单元测试" });
+    expect(cmd.state).toBe("command");
+    expect(cmd.detail).toContain("执行单元测试");
+
+    const ask = mapToolCallToPetState("ask_question", {});
+    expect(ask.state).toBe("needs_input");
+    expect(ask.needsAttention).toBe(true);
+  });
+});
+
+describe("metrics 配额与 transcript 解析", () => {
+  it("应正确解析 agy usage 制表符文本输出", () => {
+    const sample = [
+      "Gemini Models\tWeekly Limit Remaining\t58%\t2026-12-18T07:13:35Z",
+      "Gemini Models\tFive Hour Limit Remaining\t97%\t2026-12-17T11:07:02Z",
+      "Claude and GPT models\tFive Hour Limit Remaining\t100%\t",
+    ].join("\n");
+    const parsed = parseAgyUsageOutput(sample);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0].remainingPercent).toBe(58);
+    expect(parsed[1].remainingPercent).toBe(97);
+    expect(parsed[1].resetAt).toBe("2026-12-17T11:07:02Z");
+  });
+
+  it("应精确计算 transcript.jsonl 累计 Token 与缓存命中率", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-test-"));
+    const file = path.join(tmpDir, "transcript.jsonl");
+    const lines = [
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 1000,
+        cache_read_tokens: 3000,
+        output_tokens: 200,
+        created_at: "2026-12-17T06:00:00Z",
+      }),
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 500,
+        cache_read_tokens: 1500,
+        output_tokens: 300,
+        created_at: "2026-12-17T06:00:10Z",
+      }),
+    ];
+    fs.writeFileSync(file, lines.join("\n"), "utf8");
+    const res = parseTranscriptMetrics(file);
+    expect(res).not.toBeNull();
+    expect(res!.summary.inputTokens).toBe(1500);
+    expect(res!.summary.cacheReadTokens).toBe(4500);
+    expect(res!.summary.outputTokens).toBe(500);
+    expect(res!.summary.cacheHitRate).toBe(75);
+    expect(res!.summary.turns).toBe(2);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("应支持 transcript.jsonl 增量追加解析、无换行尾行补齐与截断重置", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-inc-"));
+    const file = path.join(tmpDir, "transcript.jsonl");
+    const line1 = JSON.stringify({
+      type: "PLANNER_RESPONSE",
+      model: "gemini-4-neon-high",
+      step_index: 1,
+      input_tokens: 100,
+      cache_read_tokens: 900,
+      output_tokens: 50,
+      created_at: "2026-12-18T06:00:00Z",
+    });
+    const line2 = JSON.stringify({
+      type: "PLANNER_RESPONSE",
+      model: "gemini-4-neon-high",
+      step_index: 2,
+      input_tokens: 200,
+      cache_read_tokens: 800,
+      output_tokens: 80,
+      created_at: "2026-12-18T06:00:05Z",
+    });
+    // 1. 首次写入（line2 末尾故意不带换行符）
+    fs.writeFileSync(file, `${line1}\n${line2}`, "utf8");
+    const r1 = parseTranscriptMetrics(file);
+    expect(r1?.summary.turns).toBe(2);
+    expect(r1?.summary.inputTokens).toBe(300);
+    expect(r1?.summary.outputTokens).toBe(130);
+
+    // 2. 追加换行 + 大体积 GENERIC 干扰行 + 第 3 轮记录，验证增量计算无重复累加
+    const noiseLine = JSON.stringify({
+      type: "GENERIC",
+      source: "MODEL",
+      created_at: "2026-12-18T06:00:10Z",
+      content: "x".repeat(4096),
+    });
+    const line3 = JSON.stringify({
+      type: "PLANNER_RESPONSE",
+      model: "gemini-4-neon-high",
+      step_index: 4,
+      input_tokens: 400,
+      cache_read_tokens: 600,
+      output_tokens: 120,
+      created_at: "2026-12-18T06:00:15Z",
+    });
+    fs.appendFileSync(file, `\n${noiseLine}\n${line3}\n`, "utf8");
+    const r2 = parseTranscriptMetrics(file);
+    expect(r2?.summary.turns).toBe(3);
+    expect(r2?.summary.inputTokens).toBe(700);
+    expect(r2?.summary.outputTokens).toBe(250);
+    expect(r2?.lastStepIndex).toBe(4);
+
+    // 验证异步流式解析同样准确计算第 2 轮耗时（5s -> 80/5 = 16 tok/s）
+    const st = fs.statSync(file);
+    const asyncEntries = await parseTranscriptEntriesAsync(file, "conv-inc", st.mtimeMs, st.size);
+    expect(asyncEntries.entries).toHaveLength(3);
+    expect(asyncEntries.entries[1].durationMs).toBe(5000);
+    expect(asyncEntries.entries[1].tokensPerSec).toBe(16);
+
+    // 3. 文件被截断重写后应自动重置缓存，不残留旧累计
+    fs.writeFileSync(file, `${line1}\n`, "utf8");
+    const r3 = parseTranscriptMetrics(file);
+    expect(r3?.summary.turns).toBe(1);
+    expect(r3?.summary.inputTokens).toBe(100);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+});
+
+describe("hooks-installer 合并安装与卸载", () => {
+  it("应安全合并 antigravity-pet 钩子且不破坏已有自定义钩子", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-hooks-test-"));
+    const hooksFile = path.join(tmpDir, "hooks.json");
+    const fakeScript = path.join(tmpDir, "hook-bridge.mjs");
+    fs.writeFileSync(fakeScript, "// mock", "utf8");
+    fs.writeFileSync(hooksFile, JSON.stringify({ "existing-hook": { enabled: true } }), "utf8");
+
+    installHooks(fakeScript, hooksFile);
+    const status = inspectHooksStatus(fakeScript, hooksFile);
+    expect(status.installed).toBe(true);
+    expect(status.valid).toBe(true);
+
+    const content = JSON.parse(fs.readFileSync(hooksFile, "utf8"));
+    expect(content["existing-hook"]).toEqual({ enabled: true });
+    expect(content["antigravity-pet"].PreToolUse[0].matcher).toBe("*");
+
+    uninstallHooks(hooksFile);
+    const after = JSON.parse(fs.readFileSync(hooksFile, "utf8"));
+    expect(after["existing-hook"]).toEqual({ enabled: true });
+    expect(after["antigravity-pet"]).toBeUndefined();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+});
+
+describe("状态衰减与窗口锚点往返计算", () => {
+  it("工作态不因空闲衰减变休眠，空闲态超过阈值后应转 sleep", () => {
+    const now = 1_000_000;
+    expect(computeEffectiveState("coding", now - 400_000, now, 300)).toBe("coding");
+    expect(computeEffectiveState("idle", now - 400_000, now, 300)).toBe("sleep");
+    expect(computeEffectiveState("idle", now - 100_000, now, 300)).toBe("idle");
+  });
+
+  it("窗口锚点坐标与拖拽反推偏移应精确往返一致", () => {
+    const host = {
+      bundleId: "com.google.antigravity",
+      client: "antigravity" as const,
+      frontmost: true,
+      visible: true,
+      minimized: false,
+      x: 100,
+      y: 50,
+      width: 1200,
+      height: 800,
+    };
+    const picked = selectTrackedHostWindow(
+      { accessibilityGranted: true, frontmostBundleId: host.bundleId, windows: [host] },
+      "both",
+    );
+    expect(picked?.bundleId).toBe(host.bundleId);
+
+    const anchor = { preset: "bottom-center" as const, offsetX: -120, offsetY: -140 };
+    const pos = computeMascotPosition(host, anchor, 200, 80);
+    const recovered = computeAnchorOffsetFromScreen(host, anchor.preset, pos.x, pos.y, 200, 80);
+    expect(recovered).toEqual(anchor);
+  });
+});
+
+describe("stats-store 调用明细与模型思考强度解析", () => {
+  it("应正确拆分模型基础名与思考强度徽章", () => {
+    expect(splitModelAndEffort("gemini-4-neon-high")).toEqual({
+      base: "gemini-4-neon",
+      effort: "high",
+    });
+    expect(splitModelAndEffort("Gemini 4 Hydrogen (Medium)")).toEqual({
+      base: "Gemini 4 Hydrogen",
+      effort: "medium",
+    });
+    expect(splitModelAndEffort("claude-sonnet-4")).toEqual({
+      base: "claude-sonnet-4",
+      effort: null,
+    });
+  });
+
+  it("应从 transcript.jsonl 提取单次调用明细、缓存命中率与同轮吞吐均速", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-stats-test-"));
+    const file = path.join(tmpDir, "transcript.jsonl");
+    const lines = [
+      JSON.stringify({
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 1000,
+        cache_read_tokens: 9000,
+        output_tokens: 400,
+        created_at: "2026-12-16T07:56:00Z",
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "MODEL",
+        type: "GENERIC",
+        created_at: "2026-12-16T07:56:08Z",
+      }),
+    ];
+    fs.writeFileSync(file, lines.join("\n"), "utf8");
+    const st = fs.statSync(file);
+    const parsed = parseTranscriptEntries(file, "conv-1", st.mtimeMs, st.size);
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.entries[0].durationMs).toBe(8000);
+    expect(parsed.entries[0].tokensPerSec).toBe(50);
+    expect(calcCacheHitRate(1000, 9000)).toBe(90);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("应正确识别 subagent 拉起关系、估算模型费用并解析 agy models 输出", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-sub-test-"));
+    const file = path.join(tmpDir, "transcript.jsonl");
+    const lines = [
+      JSON.stringify({
+        step_index: 0,
+        type: "USER_INPUT",
+        content: "<USER_REQUEST>测试项目</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 1,
+        type: "GENERIC",
+        content: 'Created the following subagent:\n{"conversationId": "2cca861d-95a9-4648-b3a1-bad7ca713fd1"}',
+      }),
+    ];
+    fs.writeFileSync(file, lines.join("\n"), "utf8");
+    const st = fs.statSync(file);
+    const parsed = parseTranscriptEntries(file, "parent-1", st.mtimeMs, st.size);
+    expect(parsed.spawnedSubIds).toEqual(["2cca861d-95a9-4648-b3a1-bad7ca713fd1"]);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+
+    const pricing = new Map([["gemini-4-neon", { input: 3, output: 15, cacheRead: 0.15 }]]);
+    // 1M input ($3) + 2M cache ($0.30) + 0.1M output ($1.50) = $4.80
+    expect(estimateCallCostUsd("gemini-4-neon-high", 1_000_000, 2_000_000, 100_000, pricing)).toBe(
+      4.8,
+    );
+
+    const models = parseAgyModelsOutput(
+      "Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-sonnet-5-5-high\tClaude Sonnet 5.5 (High)\n",
+    );
+    expect(models).toEqual([
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+      { id: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+    ]);
+
+    const grouped = groupAvailableModels([
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+      { id: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)" },
+      { id: "gemini-4-neon-medium", name: "Gemini 4 Neon (Medium)" },
+      { id: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+    ]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0].family).toBe("Gemini 4 Neon");
+    expect(grouped[0].variants.map((v) => v.label)).toEqual(["Low", "Medium", "High"]);
+    expect(grouped[1].vendor).toBe("claude");
+  });
+});
+
+describe("待确认选项预览与工具审批 Hook 超时配置", () => {
+  it("应正确解析 ask_question 结构化选项与工具命令预览", () => {
+    const items = extractStructuredQuestions({
+      questions: [
+        {
+          question: "选择部署方式",
+          options: ["(Recommended) 自动打包", "仅编译"],
+          is_multi_select: true,
+        },
+      ],
+    });
+    expect(items).toEqual([
+      {
+        question: "选择部署方式",
+        options: ["(Recommended) 自动打包", "仅编译"],
+        multiSelect: true,
+      },
+    ]);
+    expect(extractToolCommandPreview("run_command", { CommandLine: "npm test" })).toBe("npm test");
+    expect(extractToolCommandPreview("write_file", { Path: "/tmp/demo.ts" })).toBe("/tmp/demo.ts");
+  });
+
+  it("开启审批延长 PreToolUse 超时时应仅延长 PreToolUse 而保持其余 Hook 为 5s", () => {
+    const spec = buildHookSpec("/tmp/hook-bridge.mjs", "/usr/bin/node", 70) as {
+      SessionStart: Array<{ timeout: number }>;
+      PreToolUse: Array<{ hooks: Array<{ timeout: number }> }>;
+      Stop: Array<{ timeout: number }>;
+    };
+    expect(spec.SessionStart[0].timeout).toBe(5);
+    expect(spec.Stop[0].timeout).toBe(5);
+    expect(spec.PreToolUse[0].hooks[0].timeout).toBe(70);
+  });
+
+  it("应正确由邮箱构造左下角账号概要、首字母头像与 Free / 订阅态识别", () => {
+    const paidProfile = buildAccountProfileFromEmail("demo.user@example.com", "antigravity-app", {
+      quota: {
+        items: [{ group: "Gemini Models", label: "Weekly Limit Remaining", remainingPercent: 30 }],
+        unlockedModels: ["Gemini 4 Neon", "Claude Opus 5.5"],
+        updatedAt: Date.now(),
+        loading: false,
+        error: null,
+      },
+    });
+    expect(paidProfile.displayName).toBe("demo.user");
+    expect(paidProfile.email).toBe("demo.user@example.com");
+    expect(paidProfile.initial).toBe("D");
+    expect(paidProfile.hasSubscription).toBe(true);
+    expect(paidProfile.planLabel).toBe("Pro / Ultra");
+
+    const freeProfile = buildAccountProfileFromEmail("free.user@example.com", "antigravity-app", {
+      quota: {
+        items: [{ group: "Gemini Models", label: "Weekly Limit Remaining", remainingPercent: 100 }],
+        unlockedModels: ["Gemini 4 Hydrogen"],
+        updatedAt: Date.now(),
+        loading: false,
+        error: null,
+      },
+    });
+    expect(freeProfile.hasSubscription).toBe(false);
+    expect(freeProfile.planTier).toBe("free");
+    expect(freeProfile.planLabel).toBe("Free");
+
+    const customProfile = buildAccountProfileFromEmail("demo.user@example.com", "antigravity-app", {
+      override: { displayName: "Alex Chen", planTier: "ultra" },
+    });
+    expect(customProfile.displayName).toBe("Alex Chen");
+    expect(customProfile.initial).toBe("A");
+    expect(customProfile.hasSubscription).toBe(true);
+    expect(customProfile.planTier).toBe("ultra");
+    expect(customProfile.planLabel).toBe("Ultra");
+    expect(customProfile.hasManualOverride).toBe(true);
+  });
+
+  it("应从壁纸像素数据提取高饱和主题主色并按明暗主题自适应亮度", () => {
+    // 构造 20 个橙色像素 + 10 个灰色背景像素
+    const pixels = new Uint8ClampedArray(30 * 4);
+    for (let i = 0; i < 20; i++) {
+      pixels[i * 4] = 240;
+      pixels[i * 4 + 1] = 110;
+      pixels[i * 4 + 2] = 30;
+      pixels[i * 4 + 3] = 255;
+    }
+    for (let i = 20; i < 30; i++) {
+      pixels[i * 4] = 245;
+      pixels[i * 4 + 1] = 245;
+      pixels[i * 4 + 2] = 245;
+      pixels[i * 4 + 3] = 255;
+    }
+    const palette = extractPaletteFromPixels(pixels);
+    expect(palette.length).toBeGreaterThanOrEqual(1);
+    expect(palette[0]).toMatch(/^#[0-9a-f]{6}$/);
+    const darkAdapted = adaptAccentForTheme(palette[0], true);
+    expect(darkAdapted).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it("应正确计算当前会话上下文窗口占用与模型上限", () => {
+    const res = computeContextMetrics(217_500, "gemini-4-neon-high");
+    expect(res.contextUsedTokens).toBe(217_500);
+    // Antigravity 宿主对 Gemini 4 系列生效 512K 上下文窗口，217.5k / 512k ≈ 42.5%
+    expect(res.contextLimitTokens).toBe(512_000);
+    expect(res.contextUsagePercent).toBe(42.5);
+  });
+
+  it("伴侣成长引擎应剔除缓存膨胀并准确区分纯对话与工程开发等习惯称号", () => {
+    // 1. 等级门槛与反推往返一致
+    expect(xpRequiredForLevel(1)).toBe(0);
+    expect(xpRequiredForLevel(2)).toBe(150);
+    expect(resolveLevelFromXp(0).level).toBe(1);
+    expect(resolveLevelFromXp(149).level).toBe(1);
+    expect(resolveLevelFromXp(150).level).toBe(2);
+    expect(resolveLevelFromXp(xpRequiredForLevel(12)).level).toBe(12);
+
+    // 2. 缓存读取 Token 不参与经验值膨胀（1亿缓存读与0缓存读算出同 XP）
+    const baseInput = {
+      totalOutputTokens: 40_000,
+      totalInputTokens: 20_000,
+      totalCacheReadTokens: 0,
+      totalCalls: 40,
+      swarmOrSubCalls: 0,
+      userTurns: 38,
+      toolSteps: 2,
+      commandSteps: 0,
+      editSteps: 0,
+      distinctProjects: 1,
+    };
+    const g1 = computeCompanionGrowth(baseInput);
+    const g2 = computeCompanionGrowth({ ...baseInput, totalCacheReadTokens: 100_000_000 });
+    expect(g1.xp).toBe(g2.xp);
+    expect(g1.level).toBe(g2.level);
+
+    // 3. 纯对话聊天用户 -> 灵感对话家
+    expect(g1.titleKey).toBe("chat_companion");
+    expect(g1.title).toBe("灵感对话家");
+
+    // 4. 蜂群/子代理重度调度 -> 蜂群指挥官
+    expect(
+      classifyCompanionTitle({
+        ...baseInput,
+        totalCalls: 100,
+        swarmOrSubCalls: 30,
+        toolSteps: 90,
+      }).titleKey,
+    ).toBe("swarm_commander");
+
+    // 5. 高频命令行 -> 终端极客
+    expect(
+      classifyCompanionTitle({
+        ...baseInput,
+        totalCalls: 100,
+        toolSteps: 110,
+        commandSteps: 35,
+      }).titleKey,
+    ).toBe("terminal_hacker");
+
+    // 6. 高频代码读写 -> 代码工匠
+    expect(
+      classifyCompanionTitle({
+        ...baseInput,
+        totalCalls: 100,
+        toolSteps: 140,
+        commandSteps: 10,
+        editSteps: 25,
+      }).titleKey,
+    ).toBe("code_craftsman");
+
+    // 7. 高缓存命中率 -> 缓存炼金师
+    expect(
+      classifyCompanionTitle({
+        ...baseInput,
+        totalCalls: 100,
+        toolSteps: 60,
+        commandSteps: 5,
+        editSteps: 4,
+        totalInputTokens: 50_000,
+        totalCacheReadTokens: 2_000_000,
+      }).titleKey,
+    ).toBe("cache_alchemist");
+
+    // 8. 老搭档（全量 500 轮）本周少用（近 7 天 3 轮）-> 本周充电中（不回退全量，也不误标为初遇搭档）
+    const rechargingSnap = computeCompanionGrowth({
+      allTime: { ...baseInput, totalCalls: 500, totalOutputTokens: 200_000 },
+      recent7d: { ...baseInput, totalCalls: 3, totalOutputTokens: 1_200 },
+    });
+    expect(rechargingSnap.level).toBeGreaterThan(5);
+    expect(rechargingSnap.titleKey).toBe("recharging");
+    expect(rechargingSnap.title).toBe("本周充电中");
+
+    // 9. 真新手（全量与近 7 天均 < 15 轮）-> 初遇搭档
+    const starterSnap = computeCompanionGrowth({
+      allTime: { ...baseInput, totalCalls: 5, totalOutputTokens: 2_000 },
+      recent7d: { ...baseInput, totalCalls: 5, totalOutputTokens: 2_000 },
+    });
+    expect(starterSnap.titleKey).toBe("starter");
+    expect(starterSnap.title).toBe("初遇搭档");
+  });
+});

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>hover-card</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      button:focus { outline: none; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+        overflow: hidden;
+      }
+      .card {
+        width: calc(100% - 10px);
+        margin: 4px;
+        padding: 12px 14px;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(20px);
+        border: 2px solid #1a1a1a;
+        border-radius: 6px;
+        box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.18);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        color: #1d1d2b;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-bottom: 1px dashed rgba(26, 26, 26, 0.18);
+        padding-bottom: 7px;
+      }
+      .state-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        font-weight: 700;
+        min-width: 0;
+        flex: 1;
+      }
+      #hc-state {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border: 1.5px solid #1a1a1a;
+        flex-shrink: 0;
+      }
+      .model-tag {
+        font-family: "SF Mono", monospace;
+        font-size: 10px;
+        font-weight: 600;
+        color: #4f5870;
+        background: #eef2ff;
+        padding: 2px 7px;
+        border-radius: 4px;
+        max-width: 158px;
+        flex-shrink: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .rows {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11.5px;
+        gap: 10px;
+        line-height: 1.3;
+      }
+      .row-label {
+        color: #62697c;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .row-val {
+        font-family: "SF Mono", monospace;
+        font-weight: 700;
+        color: #1d1d2b;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        white-space: nowrap;
+      }
+      .quota-bar-wrap {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        flex-shrink: 0;
+      }
+      .quota-bar {
+        width: 78px;
+        height: 8px;
+        background: #e5e8f0;
+        border: 1.5px solid #1a1a1a;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+      .quota-fill {
+        height: 100%;
+        background: #34c759;
+      }
+      .quota-fill.warn { background: #f5a623; }
+      .quota-fill.danger { background: #ff3b30; }
+      .quota-fill.growth { background: #5b7cfa; }
+      .growth-badge-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+      }
+      .growth-lv-mini {
+        font-family: "SF Mono", monospace;
+        font-size: 10px;
+        font-weight: 800;
+        color: #ffffff;
+        background: #5b7cfa;
+        padding: 1px 5px;
+        border-radius: 3px;
+        line-height: 1.3;
+        flex-shrink: 0;
+      }
+      .growth-title-mini {
+        font-size: 11px;
+        font-weight: 700;
+        color: #1d1d2b;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .quota-bar.mini {
+        width: 54px;
+      }
+      .quota-pct {
+        min-width: 36px;
+        text-align: right;
+      }
+      .quota-block {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .quota-reset-sub {
+        font-family: "SF Mono", "PingFang SC", monospace;
+        font-size: 9.5px;
+        color: #7b8399;
+        text-align: right;
+        line-height: 1.2;
+      }
+      .rows-divider {
+        height: 1px;
+        background: rgba(26, 26, 26, 0.08);
+        margin: 1px 0;
+      }
+      .actions {
+        display: flex;
+        gap: 6px;
+        padding-top: 6px;
+        border-top: 1px solid rgba(26, 26, 26, 0.1);
+      }
+      .btn {
+        flex: 1;
+        padding: 5px 6px;
+        font-size: 11px;
+        font-weight: 600;
+        border: 1.5px solid #1a1a1a;
+        border-radius: 4px;
+        background: #f5f7fc;
+        color: #1d1d2b;
+        cursor: pointer;
+      }
+      .btn.primary {
+        background: #5b7cfa;
+        color: #ffffff;
+      }
+      .btn:hover { opacity: 0.9; }
+    </style>
+  </head>
+  <body>
+    <div class="card" id="hover-card">
+      <div class="card-head">
+        <div class="state-pill">
+          <span class="dot" id="hc-dot"></span>
+          <span id="hc-state">空闲</span>
+        </div>
+        <span class="model-tag" id="hc-model">—</span>
+      </div>
+      <div class="rows" id="hc-rows"></div>
+      <div class="actions">
+        <button class="btn primary" id="btn-host">唤起宿主</button>
+        <button class="btn" id="btn-refresh">刷配额</button>
+        <button class="btn" id="btn-main">主界面</button>
+      </div>
+    </div>
+    <script type="module" src="/src/hover-card/hover-card.ts"></script>
+  </body>
+</html>

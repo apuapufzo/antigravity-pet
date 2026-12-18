@@ -1,0 +1,116 @@
+/**
+ * 渲染进程访问 Preload API 的强类型封装
+ */
+
+import type {
+  AccountProfile,
+  AppConfig,
+  AttentionDecision,
+  AvailableModelItem,
+  CallHistoryEntry,
+  CompanionGrowthSnapshot,
+  CustomBackgroundMeta,
+  DispatchTaskRequest,
+  DispatchTaskResult,
+  EnvironmentStatus,
+  HostClientType,
+  LocalProjectItem,
+  MetricsSnapshot,
+  PendingAttentionPayload,
+  PersonaBubblePayload,
+  PetLibraryItem,
+  PetStatePayload,
+  SessionSnapshot,
+  StatsWindowKey,
+  UsageStatsSnapshot,
+} from "./protocol";
+
+export interface AgyPetAPI {
+  getConfig: () => Promise<AppConfig>;
+  saveConfig: (next: AppConfig) => Promise<AppConfig>;
+  resetDesktopPetPosition: () => Promise<AppConfig>;
+  resetMascotAnchor: (client: "antigravity" | "antigravity-ide") => Promise<AppConfig>;
+  listPets: () => Promise<PetLibraryItem[]>;
+  rescanPets: () => Promise<PetLibraryItem[]>;
+  openPetsDir: (which: "user" | "codex") => Promise<void>;
+
+  getPetState: () => Promise<PetStatePayload>;
+  listSessions: () => Promise<SessionSnapshot[]>;
+  getMetrics: () => Promise<MetricsSnapshot>;
+  refreshQuota: () => Promise<MetricsSnapshot>;
+  getGrowth: () => Promise<CompanionGrowthSnapshot>;
+  previewGrowthEffect: (kind: "levelup" | "title_change") => Promise<void>;
+  getRecentCalls: (limit?: number) => Promise<CallHistoryEntry[]>;
+  refreshRecentCalls: () => Promise<CallHistoryEntry[]>;
+  getUsageStats: (window: StatsWindowKey, forceRescan?: boolean) => Promise<UsageStatsSnapshot>;
+  getPendingAttention: () => Promise<PendingAttentionPayload | null>;
+  dismissAttention: () => Promise<void>;
+  decideAttention: (id: string, decision: AttentionDecision, reason?: string) => Promise<boolean>;
+  resizeAttentionWindow: (height: number) => Promise<void>;
+  previewAttention: (mode: "question" | "approval") => Promise<void>;
+
+  getEnvStatus: () => Promise<EnvironmentStatus>;
+  getAccountProfile: () => Promise<AccountProfile | null>;
+  setMainWindowOpacity: (opacity: number) => Promise<void>;
+  pickBackgroundImage: () => Promise<{ ok: boolean; data?: CustomBackgroundMeta; error?: string }>;
+  removeBackgroundImage: () => Promise<AppConfig>;
+  installHooks: () => Promise<{ ok: boolean; message: string }>;
+  uninstallHooks: () => Promise<{ ok: boolean; message: string }>;
+  requestAccessibility: () => Promise<void>;
+  openAccessibilitySettings: () => Promise<void>;
+
+  activateHost: (
+    client?: HostClientType,
+    opts?: { petIfFrontmost?: boolean },
+  ) => Promise<"activated" | "pet">;
+  showMainWindow: (tab?: string) => Promise<void>;
+  openDispatchWindow: () => Promise<void>;
+  closeCurrentWindow: () => Promise<void>;
+  dispatchTask: (req: DispatchTaskRequest) => Promise<DispatchTaskResult>;
+  copyAndOpenHostApp: (prompt: string) => Promise<boolean>;
+  listLocalProjects: () => Promise<LocalProjectItem[]>;
+  getAvailableModels: (forceRefresh?: boolean) => Promise<AvailableModelItem[]>;
+  pickDirectory: () => Promise<string | null>;
+
+  movePetWindow: (
+    kind: "desktop" | "mascot",
+    x: number,
+    y: number,
+    commit: boolean,
+  ) => Promise<void>;
+  getWindowPosition: (kind: "desktop" | "mascot") => Promise<{ x: number; y: number } | null>;
+  showPetContextMenu: (kind: "desktop" | "mascot") => Promise<void>;
+  cyclePetSkin: (kind: "desktop" | "mascot") => Promise<AppConfig>;
+  toggleInfoCard: (kind: "desktop" | "mascot") => Promise<void>;
+  setHoverCardVisible: (kind: "desktop" | "mascot", visible: boolean) => Promise<void>;
+  holdHoverCard: (holding: boolean) => Promise<void>;
+  resizeHoverCard: (height: number) => Promise<void>;
+  setIgnoreMouseEvents: (kind: "desktop" | "mascot", ignore: boolean) => Promise<void>;
+
+  onStateUpdate: (cb: (payload: PetStatePayload) => void) => () => void;
+  onPersonaBubble: (cb: (payload: PersonaBubblePayload) => void) => () => void;
+  onConfigUpdate: (cb: (cfg: AppConfig) => void) => () => void;
+  onMetricsUpdate: (cb: (metrics: MetricsSnapshot) => void) => () => void;
+  onGrowthUpdate: (cb: (growth: CompanionGrowthSnapshot) => void) => () => void;
+  onSessionsUpdate: (cb: (sessions: SessionSnapshot[]) => void) => () => void;
+  onCallsUpdate: (cb: (calls: CallHistoryEntry[]) => void) => () => void;
+  onAttentionUpdate: (cb: (payload: PendingAttentionPayload | null) => void) => () => void;
+  onSwitchTab: (cb: (tab: string) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    agyPetAPI: AgyPetAPI;
+  }
+}
+
+/**
+ * 获取预加载注入的 IPC 桥接对象。
+ * @returns AgyPetAPI 实例
+ */
+export function getBridge(): AgyPetAPI {
+  if (!window.agyPetAPI) {
+    throw new Error("未检测到 agyPetAPI 预加载桥接对象");
+  }
+  return window.agyPetAPI;
+}

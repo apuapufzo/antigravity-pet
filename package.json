@@ -1,0 +1,29 @@
+{
+  "name": "antigravity-pet",
+  "version": "1.0.0",
+  "description": "Antigravity 双形态像素桌面宠物（桌面浮宠 + 客户端输入框吉祥物 + 实时状态与配额监控）",
+  "private": true,
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev:vite": "vite",
+    "build:renderer": "tsc --noEmit && vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:native": "mkdir -p native/bin && swiftc -O native/window-tracker.swift -o native/bin/window-tracker -framework Cocoa -framework ApplicationServices",
+    "build:all": "npm run build:native && npm run build:electron && npm run build:renderer",
+    "start": "npm run build:all && electron .",
+    "package:mac": "npm run build:all && electron-builder --mac dir && codesign --force --deep --sign - 'release/mac-arm64/Antigravity Pet.app'",
+    "package:dmg": "npm run build:all && electron-builder --mac dmg",
+    "install:mac": "npm run package:mac && (pkill -x 'Antigravity Pet' || true) && sleep 1 && rm -rf '/Applications/Antigravity Pet.app' && ditto 'release/mac-arm64/Antigravity Pet.app' '/Applications/Antigravity Pet.app' && touch '/Applications/Antigravity Pet.app'",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.8"
+  }
+}

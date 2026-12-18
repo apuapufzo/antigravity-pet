@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>prompt-mascot</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      .mascot-stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+      }
+      #mascot-canvas {
+        position: absolute;
+        left: 0;
+        top: 2px;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        cursor: grab;
+        transition: opacity 0.3s ease;
+      }
+      #mascot-canvas:active {
+        cursor: grabbing;
+      }
+      .mini-bubble {
+        position: absolute;
+        top: 6px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 140px;
+        padding: 3px 7px;
+        background: rgba(255, 255, 255, 0.96);
+        border: 2px solid #1a1a1a;
+        border-radius: 2px;
+        box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.18);
+        font-family: "SF Mono", "PingFang SC", monospace;
+        font-size: 10px;
+        font-weight: 700;
+        color: #1a1a1a;
+        white-space: nowrap;
+        overflow: visible;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.14s steps(3, end);
+      }
+      .mini-bubble::before,
+      .mini-bubble::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        width: 8px;
+        height: 8px;
+        transform: translateY(-50%) rotate(45deg);
+      }
+      .mini-bubble::after { background: #1a1a1a; left: -5px; }
+      .mini-bubble::before { background: #ffffff; left: -2px; }
+      .mini-bubble.visible {
+        opacity: 1;
+      }
+      .mini-dot {
+        width: 8px;
+        height: 8px;
+        border: 1.5px solid #1a1a1a;
+        flex-shrink: 0;
+      }
+      .mini-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mascot-stage">
+      <canvas id="mascot-canvas"></canvas>
+      <div id="mini-bubble" class="mini-bubble">
+        <span id="mini-dot" class="mini-dot"></span>
+        <span id="mini-text" class="mini-text">空闲</span>
+      </div>
+    </div>
+    <script type="module" src="/src/mascot/mascot-window.ts"></script>
+  </body>
+</html>

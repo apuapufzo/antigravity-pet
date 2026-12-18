@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Antigravity Pet</title>
+    <link rel="stylesheet" href="/src/dashboard/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <div id="app-bg-layer" class="app-bg-layer" aria-hidden="true"></div>
+      <div class="titlebar-drag"></div>
+
+      <!-- 侧边栏导航 -->
+      <aside class="sidebar">
+        <div class="sidebar-glow"></div>
+        <div class="brand">
+          <img class="brand-icon-img" src="./brand-icon.png" alt="Antigravity Pet" />
+          <div>
+            <div class="brand-name">Antigravity Pet</div>
+            <div class="brand-sub">双形态像素伴侣</div>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-item active" data-tab="desktop-pet">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M3 2h2v2H3zM11 2h2v2h-2zM2 4h12v8H2zM4 12h3v2H4zM9 12h3v2H9z"/>
+                <path fill="currentColor" opacity="0.28" d="M4 6h8v4H4z"/>
+                <rect x="4" y="6" width="2" height="2" fill="var(--icon-eye, #fff)"/>
+                <rect x="10" y="6" width="2" height="2" fill="var(--icon-eye, #fff)"/>
+                <rect x="7" y="9" width="2" height="1" fill="var(--icon-eye, #fff)"/>
+              </svg>
+            </span>
+            <span class="nav-label">桌面宠物</span>
+          </button>
+          <button class="nav-item" data-tab="prompt-mascot">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M5 2h6v4H5zM2 7h12v7H2z"/>
+                <rect x="6" y="3" width="1" height="1" fill="var(--icon-eye, #fff)"/>
+                <rect x="9" y="3" width="1" height="1" fill="var(--icon-eye, #fff)"/>
+                <rect x="4" y="9" width="8" height="3" fill="var(--icon-eye, #fff)" opacity="0.9"/>
+                <rect x="5" y="10" width="4" height="1" fill="currentColor"/>
+              </svg>
+            </span>
+            <span class="nav-label">输入框吉祥物</span>
+          </button>
+          <button class="nav-item" data-tab="metrics">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M5 2h6v2H5zM3 4h2v2H3zM11 4h2v2h-2zM2 6h2v5H2zM12 6h2v5h-2zM3 11h10v2H3z"/>
+                <path fill="currentColor" d="M7 8h2v2H7zM9 6h2v2H9zM5 10h2v1H5z"/>
+              </svg>
+            </span>
+            <span class="nav-label">配额与监控</span>
+          </button>
+          <button class="nav-item" data-tab="calls">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M2 2h3v3H2zM3 5h1v6H3zM2 11h3v3H2zM7 3h7v2H7zM7 7h7v2H7zM7 11h5v2H7z"/>
+              </svg>
+            </span>
+            <span class="nav-label">调用明细</span>
+          </button>
+          <button class="nav-item" data-tab="stats">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M2 9h3v5H2zM6 5h4v9H6zM11 2h3v12h-3z"/>
+              </svg>
+            </span>
+            <span class="nav-label">用量统计</span>
+          </button>
+          <button class="nav-item" data-tab="sessions">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M2 3h12v9H7l-3 2v-2H2z"/>
+                <rect x="4" y="6" width="2" height="2" fill="var(--icon-eye, #fff)"/>
+                <rect x="7" y="6" width="2" height="2" fill="var(--icon-eye, #fff)"/>
+                <rect x="10" y="6" width="2" height="2" fill="var(--icon-eye, #fff)"/>
+              </svg>
+            </span>
+            <span class="nav-label">活跃会话</span>
+          </button>
+          <button class="nav-item" data-tab="setup">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M5 2h2v3H5zM9 2h2v3H9zM3 5h10v4H3zM5 9h6v3H5zM7 12h2v2H7z"/>
+                <rect x="5" y="6" width="6" height="2" fill="var(--icon-eye, #fff)" opacity="0.35"/>
+              </svg>
+            </span>
+            <span class="nav-label">接入与说明</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-quick-row">
+            <button id="sidebar-activate-host" class="quick-host-btn">唤起宿主</button>
+            <div class="live-pill" title="当前桌宠状态">
+              <span class="live-dot" id="sidebar-state-dot"></span>
+              <span id="sidebar-state-text">空闲</span>
+            </div>
+          </div>
+
+          <button id="btn-sidebar-settings" class="sidebar-settings-btn" type="button" data-tab="settings">
+            <span class="ss-left">
+              <svg class="px-icon ss-px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path fill="currentColor" d="M6 1h4v2H6zM6 13h4v2H6zM1 6h2v4H1zM13 6h2v4h-2zM3 3h2v2H3zM11 3h2v2h-2zM3 11h2v2H3zM11 11h2v2h-2zM4 4h8v8H4z"/>
+                <rect x="6" y="6" width="4" height="4" fill="var(--icon-eye, #fff)"/>
+              </svg>
+              <span>主界面设置</span>
+            </span>
+            <span class="ss-badge" id="sidebar-theme-label">跟随系统</span>
+          </button>
+
+          <div class="sidebar-account" id="sidebar-account" role="button" tabindex="0" title="点击编辑展示名与套餐档位">
+            <div class="account-avatar-ring" id="account-avatar-ring">
+              <div class="account-avatar-gap">
+                <div class="account-avatar" id="account-avatar">A</div>
+              </div>
+            </div>
+            <div class="account-meta">
+              <div class="account-name" id="account-name">未检测到账号</div>
+              <div class="account-email" id="account-email">请先在 Antigravity 登录</div>
+            </div>
+            <button id="btn-refresh-account" class="account-refresh-btn" type="button" title="同步当前 Antigravity 账号与配额"><span class="acc-refresh-glyph">↻</span></button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 主内容区 -->
+      <main class="content">
+        <!-- 1. 桌面宠物配置 -->
+        <section id="tab-desktop-pet" class="tab-pane active">
+          <div class="page-header">
+            <div>
+              <h2>桌面宠物</h2>
+              <p class="page-subtitle">独立悬浮于桌面的像素宠物，始终置顶并可单击唤起宿主应用</p>
+            </div>
+            <button id="btn-reset-desktop-pos" class="btn-secondary">归位右下角</button>
+          </div>
+
+          <div class="two-col">
+            <div class="glass-card form-card">
+              <div class="field-row">
+                <div>
+                  <label>显示桌面宠物</label>
+                  <p class="hint">独立于输入框吉祥物开关</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-visible" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>始终置顶</label>
+                  <p class="hint">确保桌宠始终浮在其他应用窗口上方</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-top" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>跨桌面空间与全屏可见</label>
+                  <p class="hint">切换 macOS 桌面或全屏窗口时依然可见</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-all-spaces" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>显示像素状态气泡</label>
+                  <p class="hint">状态切换或鼠标悬停时弹出硬边框气泡</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-bubble" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>气泡展示具体工具明细</label>
+                  <p class="hint">显示“读取 xxx / 运行命令”而非仅“执行中”</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-tool-detail" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>单击弹出指标浮卡</label>
+                  <p class="hint">鼠标移入仅显示状态气泡，单击桌宠时弹出配额、耗时与快捷操作浮卡</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-hover-card" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>伴侣成长等级与习惯称号</label>
+                  <p class="hint">等级按历史累计，习惯称号按近 7 天动态评定；关闭后预览区与浮卡均隐藏</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-growth-enabled" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>拟人化情境气泡提醒</label>
+                  <p class="hint">升级庆祝（任务结束间隙）、5h 配额偏低、上下文超 85% 时温和气泡提示</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="dp-persona-bubbles" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field">
+                <label>监听的目标客户端</label>
+                <div id="dp-host-scope"></div>
+                <p class="hint">默认同时监听 Antigravity.app 与 Antigravity IDE.app（无需绑定）；也可指定只跟随其中一个客户端</p>
+              </div>
+
+              <div class="field-grid-2">
+                <div class="field">
+                  <label>双击行为</label>
+                  <div id="dp-dblclick"></div>
+                </div>
+                <div class="field">
+                  <label>气泡消失时间</label>
+                  <div id="dp-bubble-sec"></div>
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>空闲多久自动休眠变淡</label>
+                  <span class="val-tag" id="dp-idle-val">300 秒</span>
+                </div>
+                <div id="dp-idle-fade"></div>
+                <p class="hint">支持预设或直接在下拉底部输入任意秒数（任务执行中不受影响）</p>
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>宠物大小</label>
+                  <span class="val-tag" id="dp-scale-val">85%</span>
+                </div>
+                <input type="range" id="dp-scale" min="0.3" max="1.5" step="0.05" />
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>基础不透明度</label>
+                  <span class="val-tag" id="dp-opacity-val">100%</span>
+                </div>
+                <input type="range" id="dp-opacity" min="0.4" max="1.0" step="0.05" />
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>休眠变淡比例</label>
+                  <span class="val-tag" id="dp-sleep-opacity-val">35%</span>
+                </div>
+                <input type="range" id="dp-sleep-opacity" min="0.1" max="0.95" step="0.05" />
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>选择桌面宠物角色</label>
+                  <button id="btn-rescan-dp" class="link-btn">重新扫描宠物库</button>
+                </div>
+                <div id="dp-pet-grid" class="pet-grid"></div>
+              </div>
+            </div>
+
+            <!-- 桌面宠实时预览 -->
+            <div class="glass-card preview-card">
+              <div class="preview-head">
+                <h3>桌面宠实时预览</h3>
+                <span class="badge-live">LIVE</span>
+              </div>
+              <div class="preview-stage">
+                <canvas id="dp-preview-canvas"></canvas>
+                <div class="preview-bubble">
+                  <span class="pb-dot" id="dp-pb-dot"></span>
+                  <span id="dp-pb-text">空闲</span>
+                </div>
+              </div>
+              <div class="sim-bar" id="dp-sim-bar"></div>
+              <div class="preview-meta">
+                <div class="meta-line"><span>当前角色</span><strong id="dp-meta-pet">—</strong></div>
+                <div class="meta-line"><span>大小 / 透明</span><strong id="dp-meta-size">—</strong></div>
+                <div class="meta-line"><span>置顶策略</span><strong id="dp-meta-top">—</strong></div>
+                <div class="meta-line"><span>单击动作</span><strong>弹出 / 收起指标浮卡</strong></div>
+              </div>
+              <div class="growth-panel" id="dp-growth-card">
+                <div class="growth-head">
+                  <div class="growth-badges">
+                    <span class="growth-lv-pill" id="dp-growth-lv">Lv.1</span>
+                    <span class="growth-title-pill" id="dp-growth-title">初遇搭档</span>
+                  </div>
+                  <div class="growth-head-right">
+                    <button type="button" class="growth-fx-btn" id="btn-dp-preview-fx" title="在预览与桌宠上试看升级像素烟花特效">试看特效</button>
+                    <span class="growth-pct-text" id="dp-growth-pct">0.0%</span>
+                  </div>
+                </div>
+                <div class="quota-track growth-track">
+                  <div class="quota-fill growth-fill" id="dp-growth-fill" style="width:0%"></div>
+                </div>
+                <div class="growth-xp-row">
+                  <span class="growth-xp-text" id="dp-growth-xp">本级 0 / 150 XP</span>
+                  <span class="growth-next-text" id="dp-growth-next">距 Lv.2 差 150</span>
+                </div>
+                <div class="growth-sub" id="dp-growth-sub">基于本机历史对话统计 · 剔除缓存膨胀</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 客户端输入框上方吉祥物配置 -->
+        <section id="tab-prompt-mascot" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>输入框吉祥物</h2>
+              <p class="page-subtitle">轻量像素角色自动贴合在 Antigravity 客户端输入框上方，可独立选角与拖拽微调</p>
+            </div>
+            <button id="btn-reset-mascot-anchor" class="btn-secondary">重置当前宿主偏移</button>
+          </div>
+
+          <div class="two-col">
+            <div class="glass-card form-card">
+              <div class="field-row">
+                <div>
+                  <label>显示输入框吉祥物</label>
+                  <p class="hint">可与桌面宠物同时开启，或只保留其中一个</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="pm-visible" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field">
+                <label>跟随的目标客户端</label>
+                <div id="pm-host-scope"></div>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>强制置顶（忽略宿主后台隐藏）</label>
+                  <p class="hint">关闭时仅在 Antigravity 位于前台显示，避免遮挡其他软件</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="pm-force-top" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>紧凑状态气泡</label>
+                  <p class="hint">任务执行时在吉祥物右侧显示迷你状态</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="pm-bubble" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>气泡显示工具明细</label>
+                  <p class="hint">关闭时仅展示短状态名，保持输入框上方极简</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="pm-tool-detail" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>单击弹出指标浮卡</label>
+                  <p class="hint">单击吉祥物时查看配额、速率并可一键唤起宿主</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="pm-hover-card" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="section-divider">相对宿主窗口锚点微调（也可直接在屏幕上拖动吉祥物）</div>
+
+              <div class="field-grid-2">
+                <div class="field">
+                  <label>配置哪款客户端的偏移</label>
+                  <div id="pm-anchor-client"></div>
+                </div>
+                <div class="field">
+                  <label>基准锚点</label>
+                  <div id="pm-anchor-preset"></div>
+                </div>
+              </div>
+
+              <div class="field-grid-2">
+                <div class="field">
+                  <div class="field-header"><label>水平偏移 X</label><span class="val-tag" id="pm-ox-val">-140 px</span></div>
+                  <input type="range" id="pm-offset-x" min="-500" max="500" step="2" />
+                </div>
+                <div class="field">
+                  <div class="field-header"><label>垂直偏移 Y</label><span class="val-tag" id="pm-oy-val">-138 px</span></div>
+                  <input type="range" id="pm-offset-y" min="-400" max="80" step="2" />
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>吉祥物大小</label>
+                  <span class="val-tag" id="pm-scale-val">55%</span>
+                </div>
+                <input type="range" id="pm-scale" min="0.25" max="1.0" step="0.05" />
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>基础不透明度</label>
+                  <span class="val-tag" id="pm-opacity-val">96%</span>
+                </div>
+                <input type="range" id="pm-opacity" min="0.4" max="1.0" step="0.05" />
+              </div>
+
+              <div class="field">
+                <div class="field-header">
+                  <label>选择输入框吉祥物角色</label>
+                  <span class="hint">带 MINI 标记的为 Atom 风格紧凑角色</span>
+                </div>
+                <div id="pm-pet-grid" class="pet-grid"></div>
+              </div>
+            </div>
+
+            <!-- 输入框贴合实时预览 -->
+            <div class="glass-card preview-card">
+              <div class="preview-head">
+                <h3>输入框贴合预览</h3>
+                <span class="badge-live">ATOM MODE</span>
+              </div>
+              <div class="mock-prompt-stage">
+                <div class="mock-mascot-slot">
+                  <canvas id="pm-preview-canvas"></canvas>
+                </div>
+                <div class="mock-input-box">
+                  <div class="mock-input-placeholder">向 Antigravity 下达任务…</div>
+                  <div class="mock-input-bar">
+                    <span>Gemini 4</span>
+                    <span class="mock-send-dot">↑</span>
+                  </div>
+                </div>
+              </div>
+              <div class="preview-meta">
+                <div class="meta-line"><span>当前角色</span><strong id="pm-meta-pet">—</strong></div>
+                <div class="meta-line"><span>宿主范围</span><strong id="pm-meta-scope">—</strong></div>
+                <div class="meta-line"><span>锚点偏移</span><strong id="pm-meta-offset">—</strong></div>
+              </div>
+              <div class="growth-panel" id="pm-growth-card">
+                <div class="growth-head">
+                  <div class="growth-badges">
+                    <span class="growth-lv-pill" id="pm-growth-lv">Lv.1</span>
+                    <span class="growth-title-pill" id="pm-growth-title">初遇搭档</span>
+                  </div>
+                  <div class="growth-head-right">
+                    <button type="button" class="growth-fx-btn" id="btn-pm-preview-fx" title="在预览与桌宠上试看升级像素烟花特效">试看特效</button>
+                    <span class="growth-pct-text" id="pm-growth-pct">0.0%</span>
+                  </div>
+                </div>
+                <div class="quota-track growth-track">
+                  <div class="quota-fill growth-fill" id="pm-growth-fill" style="width:0%"></div>
+                </div>
+                <div class="growth-xp-row">
+                  <span class="growth-xp-text" id="pm-growth-xp">本级 0 / 150 XP</span>
+                  <span class="growth-next-text" id="pm-growth-next">距 Lv.2 差 150</span>
+                </div>
+                <div class="growth-sub" id="pm-growth-sub">基于本机历史对话统计 · 剔除缓存膨胀</div>
+              </div>
+              <p class="hint" style="margin-top:8px;">提示：打开 Antigravity 窗口后，直接用鼠标拖拽屏幕上的输入框吉祥物即可微调并自动记住当前宿主客户端的相对偏移。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 配额与监控 -->
+        <section id="tab-metrics" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>配额与监控</h2>
+              <p class="page-subtitle">官方账号配额、模型分组显示开关、实时速率与监测频率配置</p>
+            </div>
+            <div class="metrics-header-right">
+              <div class="header-account-inline" id="metrics-account-inline">
+                <div class="ha-top">
+                  <strong class="ha-name" id="qa-name">未检测到账号</strong>
+                  <span class="plan-badge" id="qa-plan-badge">待同步</span>
+                </div>
+                <div class="ha-email" id="qa-email">请先在 Antigravity 登录</div>
+              </div>
+              <button id="btn-refresh-quota" class="btn-primary">立即刷新配额</button>
+            </div>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="glass-card">
+              <div class="card-title-row">
+                <h3>官方账号配额（agy usage）</h3>
+                <span class="hint" id="quota-updated-at">尚未刷新</span>
+              </div>
+              <div id="quota-group-filters" class="quota-group-filters"></div>
+              <div id="quota-list" class="quota-list">
+                <p class="empty-hint">正在拉取配额…</p>
+              </div>
+            </div>
+
+            <div class="glass-card">
+              <div class="card-title-row">
+                <h3>实时用量与响应速率</h3>
+                <span class="model-pill" id="m-current-model">—</span>
+              </div>
+              <div class="context-usage-box" id="m-context-box">
+                <div class="context-usage-head">
+                  <span class="stat-label">当前上下文窗口占用</span>
+                  <strong class="context-usage-val" id="m-context-text">—</strong>
+                </div>
+                <div class="quota-track">
+                  <div class="quota-fill" id="m-context-fill" style="width:0%"></div>
+                </div>
+              </div>
+              <div class="stat-cards">
+                <div class="stat-box">
+                  <span class="stat-label">响应耗时（首阶段）</span>
+                  <strong class="stat-num" id="m-first-resp">—</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">生成均速（端到端）</span>
+                  <strong class="stat-num" id="m-speed">—</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">会话累计 Token</span>
+                  <strong class="stat-num" id="m-session-tok">—</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">缓存命中率</span>
+                  <strong class="stat-num" id="m-cache-rate">—</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">今日累计 Token</span>
+                  <strong class="stat-num" id="m-today-tok">—</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">今日完成轮次</span>
+                  <strong class="stat-num" id="m-today-turns">—</strong>
+                </div>
+              </div>
+              <p class="hint" style="margin-top:10px;">口径说明：取消勾选配额分组后，主界面配额卡、单击浮卡与菜单栏托盘均会同步只展示指定模型配额。</p>
+            </div>
+          </div>
+
+          <div class="glass-card" style="margin-top:16px;">
+            <h3 style="margin-bottom:12px;">监测频率与指标展示配置</h3>
+            <div class="metrics-config-grid">
+              <div class="field-row">
+                <label>浮卡：显示配额</label>
+                <label class="toggle"><input type="checkbox" id="mc-quota" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>浮卡：显示上下文占用</label>
+                <label class="toggle"><input type="checkbox" id="mc-context" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>浮卡：显示 Token 用量</label>
+                <label class="toggle"><input type="checkbox" id="mc-tokens" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>浮卡：显示生成均速</label>
+                <label class="toggle"><input type="checkbox" id="mc-speed" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>浮卡：显示响应耗时</label>
+                <label class="toggle"><input type="checkbox" id="mc-latency" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>浮卡：显示当前模型</label>
+                <label class="toggle"><input type="checkbox" id="mc-model" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>浮卡：显示伴侣等级与称号</label>
+                <label class="toggle"><input type="checkbox" id="mc-growth-hover" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field-row">
+                <label>菜单栏托盘：显示指标摘要</label>
+                <label class="toggle"><input type="checkbox" id="mc-tray" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+              <div class="field">
+                <label>实时监控与调用刷新频率（秒）</label>
+                <div id="mc-metrics-sec"></div>
+              </div>
+              <div class="field">
+                <label>调用明细展示条数</label>
+                <div id="mc-calls-limit"></div>
+              </div>
+              <div class="field">
+                <label>配额后台轮询间隔（分钟）</label>
+                <div id="mc-poll-min"></div>
+              </div>
+              <div class="field">
+                <div class="field-header">
+                  <label>低配额提醒阈值（5h 剩余 ≤）</label>
+                  <span class="val-tag" id="mc-low-val">10%</span>
+                </div>
+                <input type="range" id="mc-low-threshold" min="0" max="50" step="5" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 调用明细（独立浅色液态玻璃模块，支持 主 / 子 / 蜂 角色区分） -->
+        <section id="tab-calls" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>调用明细</h2>
+              <p class="page-subtitle">区分主代理（主）、子代理（子）、蜂群成员（蜂）的步序、速度、首字响应、上下文与费用</p>
+            </div>
+            <div class="calls-toolbar">
+              <div class="seg-group" id="calls-role-seg">
+                <button class="seg-btn active" data-role="all">全部</button>
+                <button class="seg-btn" data-role="main">主</button>
+                <button class="seg-btn" data-role="sub">子</button>
+                <button class="seg-btn" data-role="swarm">蜂</button>
+              </div>
+              <span class="rc-limit-tag" id="rc-limit-tag">最近 50 次</span>
+              <button id="btn-refresh-calls" class="btn-primary">刷新</button>
+            </div>
+          </div>
+
+          <div class="glass-card calls-glass-card">
+            <div class="rc-table-wrap">
+              <table class="rc-table">
+                <thead>
+                  <tr>
+                    <th class="col-step">步序</th>
+                    <th class="col-time">时间</th>
+                    <th class="col-model">模型</th>
+                    <th class="col-speed">速度</th>
+                    <th class="col-ttft">首字</th>
+                    <th class="col-ctx">上下文 / 输出</th>
+                    <th class="col-cache">缓存</th>
+                    <th class="col-cost">费用</th>
+                  </tr>
+                </thead>
+                <tbody id="rc-tbody">
+                  <tr><td colspan="8" class="rc-empty">正在读取调用记录…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 用量统计面板（浅色液态玻璃，参考 antigravity-usage-monitor） -->
+        <section id="tab-stats" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>用量统计</h2>
+              <p class="page-subtitle" id="stats-range-subtitle">聚合本机 Antigravity / IDE 全部历史对话与费用估算</p>
+            </div>
+            <div class="stats-toolbar">
+              <div class="seg-group" id="stats-window-seg">
+                <button class="seg-btn" data-win="today">今天</button>
+                <button class="seg-btn active" data-win="1d">1 天</button>
+                <button class="seg-btn" data-win="7d">7 天</button>
+                <button class="seg-btn" data-win="14d">14 天</button>
+                <button class="seg-btn" data-win="30d">30 天</button>
+                <button class="seg-btn" data-win="all">全部</button>
+              </div>
+              <button id="btn-stats-rescan" class="btn-primary">全量重扫</button>
+            </div>
+          </div>
+
+          <div class="stats-subbar">
+            <span class="hint" id="stats-scan-meta">等待加载…</span>
+            <div class="stats-refresh-ctrl">
+              <span class="hint" style="white-space:nowrap;">本页自动刷新：</span>
+              <div id="mc-stats-sec" style="width: 152px;"></div>
+            </div>
+          </div>
+
+          <!-- 顶部汇总卡（对标 antigravity-usage-monitor 浅色液态玻璃版） -->
+          <div class="glass-card stats-summary-card">
+            <div class="summary-row-top">
+              <div class="summary-metric">
+                <span class="stat-label">总 Token</span>
+                <div class="summary-val-line">
+                  <strong class="summary-big" id="st-total-tok">—</strong>
+                  <span class="summary-sub" id="st-total-calls">— 次</span>
+                </div>
+              </div>
+              <div class="summary-metric">
+                <span class="stat-label">预估费用</span>
+                <div class="summary-val-line">
+                  <strong class="summary-big accent-blue" id="st-cost-usd">—</strong>
+                  <span class="summary-sub" id="st-cost-cny"></span>
+                </div>
+              </div>
+              <div class="summary-metric">
+                <span class="stat-label"><span class="dot-inline dot-blue"></span>缓存命中率</span>
+                <div class="summary-val-line">
+                  <strong class="summary-big accent-blue" id="st-cache-rate">—</strong>
+                  <span class="summary-sub" id="st-cache-hit-tok">命中 —</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="summary-row-mid">
+              <div class="summary-sub-metric">
+                <span class="stat-label"><span class="dot-inline dot-orange"></span>新输入</span>
+                <div class="summary-val-line">
+                  <strong id="st-input-tok">—</strong>
+                  <span class="summary-pct" id="st-input-pct">0%</span>
+                </div>
+              </div>
+              <div class="summary-sub-metric">
+                <span class="stat-label"><span class="dot-inline dot-blue"></span>缓存读取</span>
+                <div class="summary-val-line">
+                  <strong id="st-cache-tok">—</strong>
+                  <span class="summary-pct" id="st-cache-pct">0%</span>
+                </div>
+              </div>
+              <div class="summary-sub-metric">
+                <span class="stat-label"><span class="dot-inline dot-green"></span>输出用量</span>
+                <div class="summary-val-line">
+                  <strong id="st-output-tok">—</strong>
+                  <span class="summary-pct" id="st-output-pct">0%</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="comp-bar-track">
+              <div class="comp-seg seg-orange" id="st-bar-input" style="width:0%"></div>
+              <div class="comp-seg seg-blue" id="st-bar-cache" style="width:0%"></div>
+              <div class="comp-seg seg-green" id="st-bar-output" style="width:0%"></div>
+            </div>
+          </div>
+
+          <!-- 平滑面积折线趋势图 -->
+          <div class="glass-card" style="margin-top:16px;">
+            <div class="card-title-row">
+              <div class="trend-title-wrap">
+                <h3>用量趋势</h3>
+                <span class="hint" id="stats-trend-window-tag">1 天</span>
+                <span class="peak-pill" id="stats-peak-pill" style="display:none;">峰值 —</span>
+              </div>
+              <span class="hint" id="stats-trend-granularity">按小时 · 悬停查看</span>
+            </div>
+            <div class="chart-box">
+              <canvas id="stats-trend-canvas"></canvas>
+              <div id="stats-chart-tooltip" class="chart-tooltip"></div>
+            </div>
+          </div>
+
+          <!-- 三维度排行榜（模型 / 项目 / 会话） + 四维排序（Token / 费用 / 均速 / 调用） -->
+          <div class="glass-card" style="margin-top:16px;">
+            <div class="rank-header-bar">
+              <div class="seg-group" id="stats-rank-tab">
+                <button class="seg-btn active" data-rk="models" id="rk-tab-models">模型排行 (0)</button>
+                <button class="seg-btn" data-rk="projects" id="rk-tab-projects">项目排行 (0)</button>
+                <button class="seg-btn" data-rk="sessions" id="rk-tab-sessions">会话排行 (0)</button>
+              </div>
+              <div class="seg-group" id="stats-rank-sort">
+                <button class="seg-btn active" data-sort="tokens">Token</button>
+                <button class="seg-btn" data-sort="cost">费用</button>
+                <button class="seg-btn" data-sort="speed">均速</button>
+                <button class="seg-btn" data-sort="calls">调用</button>
+              </div>
+            </div>
+            <div id="stats-model-rank" class="model-rank-list" style="margin-top:12px;">
+              <p class="empty-hint">暂无统计数据</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 活跃会话 -->
+        <section id="tab-sessions" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>活跃会话</h2>
+              <p class="page-subtitle">来自 Antigravity.app / Antigravity IDE.app / CLI 的实时任务会话，点击卡片可唤起对应宿主窗口</p>
+            </div>
+            <button id="btn-dispatch-from-tab" class="btn-primary">快捷派发任务</button>
+          </div>
+          <div id="session-list" class="session-list">
+            <p class="empty-hint">暂无实时会话。完成 Hooks 接入并在 Antigravity 中发起对话后将自动同步。</p>
+          </div>
+        </section>
+
+        <!-- 5. 接入与说明 -->
+        <section id="tab-setup" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>接入与说明</h2>
+              <p class="page-subtitle">一键挂载 Antigravity 官方生命周期 Hooks、核查系统权限与导入社区宠物</p>
+            </div>
+            <button id="btn-recheck-env" class="btn-secondary">刷新检测状态</button>
+          </div>
+
+          <div class="setup-stack">
+            <div class="glass-card setup-card">
+              <div class="setup-num">1</div>
+              <div class="setup-body">
+                <h3>Antigravity 官方 Hooks 挂载（核心实时状态来源）</h3>
+                <p>将零依赖桥接脚本注册到 <code>~/.gemini/config/hooks.json</code> 的 <code>antigravity-pet</code> 节点（保留其他已有钩子），支持全部 6 个生命周期事件。</p>
+                <div class="status-line" id="env-hooks-status">检测中…</div>
+                <div class="btn-row">
+                  <button id="btn-install-hooks" class="btn-primary">一键安装 / 修复 Hooks</button>
+                  <button id="btn-uninstall-hooks" class="btn-secondary">卸载 Hooks</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card setup-card">
+              <div class="setup-num">2</div>
+              <div class="setup-body">
+                <h3>待确认提醒与高风险工具桌宠审批</h3>
+                <p>分为两项独立功能：<strong>提问/选项提醒弹窗</strong>默认自动生效，无需开启下方工具拦截；若你使用 <strong>Turbo 模式</strong>希望命令自动执行，请将下方「高风险工具桌宠审批」保持关闭。</p>
+                <div class="approval-settings">
+                  <div class="field-row">
+                    <div>
+                      <label>提问 / 选项提醒弹窗（默认开启）</label>
+                      <p class="hint">宿主输入框上方弹出选择题（<code>ask_question</code>）时，自动在桌宠上方弹出单题分页预览卡片（不影响 Turbo 模式）</p>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="ap-question-popup" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+                  </div>
+
+                  <div class="approval-divider"></div>
+
+                  <div class="field-row">
+                    <div>
+                      <label>高风险工具执行前桌宠审批拦截（Turbo 模式请关闭）</label>
+                      <p class="hint">开启后会在 <code>PreToolUse</code> 阶段暂停所选工具并等待点击「允许 / 拒绝 / 交给宿主」</p>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="ap-enabled" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+                  </div>
+
+                  <div class="approval-sub-panel" id="ap-sub-panel">
+                    <div class="approval-tools-row" id="ap-tools-row">
+                      <span class="approval-label">拦截审批工具：</span>
+                      <label class="ap-chip"><input type="checkbox" class="ap-tool-cb" value="run_command" /><span>run_command</span></label>
+                      <label class="ap-chip"><input type="checkbox" class="ap-tool-cb" value="write_file" /><span>write_file</span></label>
+                      <label class="ap-chip"><input type="checkbox" class="ap-tool-cb" value="edit_file" /><span>edit_file</span></label>
+                    </div>
+                    <div class="approval-timeout-row">
+                      <span class="approval-label">等待审批超时（超时交回宿主）：</span>
+                      <div id="ap-timeout" class="approval-timeout-select"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="btn-row" style="margin-top:10px;">
+                  <button id="btn-preview-question" class="btn-secondary">预览提问选项卡片</button>
+                  <button id="btn-preview-approval" class="btn-secondary">预览工具审批弹窗</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card setup-card">
+              <div class="setup-num">3</div>
+              <div class="setup-body">
+                <h3>macOS 辅助功能权限与 agy CLI 连通性</h3>
+                <p>授予「辅助功能」权限后，输入框吉祥物可更精准地感知 Antigravity 焦点与最小化状态；<code>~/.gemini/bin/agy</code> 用于拉取官方配额与快捷派发任务。</p>
+                <div class="status-line" id="env-ax-status">检测中…</div>
+                <div class="status-line" id="env-cli-status">检测中…</div>
+                <div class="btn-row">
+                  <button id="btn-req-ax" class="btn-primary">请求辅助功能授权</button>
+                  <button id="btn-open-ax" class="btn-secondary">打开系统隐私设置</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card setup-card">
+              <div class="setup-num">4</div>
+              <div class="setup-body">
+                <h3>导入自定义或社区 Codex 宠物包</h3>
+                <p>内置 <code>哈基米</code>（默认）以及 2 套 Atom 迷你像素角色：<code>星核机灵</code>、<code>星云小幽</code>。把任意含 <code>pet.json</code> 与精灵图的目录放进以下位置即可自动加载：</p>
+                <div class="btn-row">
+                  <button id="btn-open-user-pets" class="btn-secondary">打开 ~/.antigravity-pet/pets</button>
+                  <button id="btn-open-codex-pets" class="btn-secondary">打开 ~/.codex/pets</button>
+                  <button id="btn-rescan-setup" class="btn-primary">重新扫描宠物库</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card setup-card">
+              <div class="setup-num">5</div>
+              <div class="setup-body">
+                <h3>互动手势速查</h3>
+                <ul class="gesture-list">
+                  <li><strong>鼠标移入宠物</strong> → 仅显示像素风状态气泡</li>
+                  <li><strong>单击宠物</strong> → 弹出 / 收起指标与快捷操作浮卡（内含唤起宿主 / 刷配额 / 打开主界面）</li>
+                  <li><strong>双击桌面宠物</strong> → 弹出快捷派发任务窗（可在桌面宠物页自定义为打开宿主界面或摸头）</li>
+                  <li><strong>拖拽宠物</strong> → 自由移动并保存位置（拖拽输入框吉祥物会自动保存相对宿主窗口偏移）</li>
+                  <li><strong>Option / Alt + 点击</strong> → 摸头互动（触发跳跃与爱心粒子）</li>
+                  <li><strong>Shift + 点击</strong> → 快速轮换宠物角色</li>
+                  <li><strong>右键点击</strong> → 打开快捷菜单（唤起宿主 / 派发任务 / 切宠 / 显隐 / 刷配额）</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 主界面外观与背景设置（参考牛码皮肤、智能取色与透明度调节） -->
+        <section id="tab-settings" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>主界面设置</h2>
+              <p class="page-subtitle">自定义浅色/深色外观、主题强调色、壁纸智能取色以及面板与窗口透明度</p>
+            </div>
+            <button id="btn-reset-ui-theme" class="btn-secondary">恢复默认外观</button>
+          </div>
+
+          <div class="settings-stack">
+            <!-- 1. 外观模式与主题强调色 -->
+            <div class="glass-card">
+              <h3 class="section-h3">外观模式与主题色</h3>
+              <div class="theme-mode-row" id="theme-mode-group">
+                <button type="button" class="theme-mode-card" data-theme="system">
+                  <span class="tm-icon">◐</span>
+                  <div>
+                    <div class="tm-name">跟随系统</div>
+                    <div class="tm-desc">随 macOS 自动切换明暗</div>
+                  </div>
+                </button>
+                <button type="button" class="theme-mode-card" data-theme="light">
+                  <span class="tm-icon">☀</span>
+                  <div>
+                    <div class="tm-name">浅色模式</div>
+                    <div class="tm-desc">通透清爽的液态玻璃</div>
+                  </div>
+                </button>
+                <button type="button" class="theme-mode-card" data-theme="dark">
+                  <span class="tm-icon">☾</span>
+                  <div>
+                    <div class="tm-name">深色模式</div>
+                    <div class="tm-desc">柔和护眼的暗夜玻璃</div>
+                  </div>
+                </button>
+              </div>
+
+              <div class="approval-divider" style="margin:14px 0;"></div>
+
+              <div class="field-row">
+                <div>
+                  <label>从背景智能提取主题色</label>
+                  <p class="hint">切换预设皮肤或导入壁纸时，采用色相-饱和度加权取色自动生成协调的按钮、滑块与高亮强调色</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="ui-auto-accent" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="accent-bar-row">
+                <span class="accent-bar-label">当前主题色：</span>
+                <label class="custom-color-chip" title="自定义任意主题强调色">
+                  <input type="color" id="ui-accent-picker" value="#5b7cfa" />
+                  <span id="ui-accent-hex">#5b7cfa</span>
+                </label>
+                <button type="button" id="btn-eyedropper-accent" class="mini-chip-btn" title="用吸管直接从壁纸或屏幕任意位置取色">吸管取色</button>
+              </div>
+
+              <div class="accent-bar-row">
+                <span class="accent-bar-label">精选预设色：</span>
+                <div class="swatch-list" id="ui-curated-swatches"></div>
+              </div>
+
+              <div class="accent-bar-row" id="ui-extracted-row">
+                <span class="accent-bar-label">壁纸提取色：</span>
+                <div class="swatch-list" id="ui-extracted-swatches"></div>
+                <button type="button" id="btn-reextract-accent" class="link-btn">重新取色</button>
+              </div>
+
+              <div class="approval-divider" style="margin:14px 0;"></div>
+
+              <div class="slider-setting-row">
+                <div class="ss-meta">
+                  <label>主界面液态玻璃浓淡度</label>
+                  <p class="hint">采用 macOS 高通透 HUD 原生液态玻璃（文字与按钮保持 100% 清晰）；往左拉越通透、背后桌面模糊透视越明显</p>
+                </div>
+                <div class="ss-control">
+                  <input type="range" id="ui-win-opacity" min="0" max="1.0" step="0.02" />
+                  <span class="val-tag" id="ui-win-opacity-val">100%</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. 背景皮肤与本地壁纸导入（参考牛码布局） -->
+            <div class="glass-card">
+              <div class="card-head-row" style="margin-bottom:12px;">
+                <h3 class="section-h3" style="margin:0;">背景皮肤与自定义壁纸</h3>
+                <span class="card-sub-note" id="ui-bg-hint">支持 PNG、JPEG 或 WebP，最大 16 MB</span>
+              </div>
+
+              <div class="bg-preset-grid" id="ui-bg-grid">
+                <div class="bg-card" data-bg="default">
+                  <div class="bg-thumb bg-thumb-default"></div>
+                  <div class="bg-card-title">默认液态玻璃</div>
+                  <div class="bg-card-desc">纯净通透的 macOS 极简渐变底色。</div>
+                </div>
+                <div class="bg-card" data-bg="celadon">
+                  <div class="bg-thumb bg-thumb-celadon"></div>
+                  <div class="bg-card-title">青瓷山水</div>
+                  <div class="bg-card-desc">低饱和纸感与东方青绿色。</div>
+                </div>
+                <div class="bg-card" data-bg="sunset">
+                  <div class="bg-thumb bg-thumb-sunset"></div>
+                  <div class="bg-card-title">落日熔金</div>
+                  <div class="bg-card-desc">琥珀、赤陶和暮色构成的暖调皮肤。</div>
+                </div>
+                <div class="bg-card" data-bg="aurora">
+                  <div class="bg-thumb bg-thumb-aurora"></div>
+                  <div class="bg-card-title">星夜极光</div>
+                  <div class="bg-card-desc">靛蓝夜幕与青紫极光的赛博渐变。</div>
+                </div>
+                <div class="bg-card" data-bg="sakura">
+                  <div class="bg-thumb bg-thumb-sakura"></div>
+                  <div class="bg-card-title">樱雾云霞</div>
+                  <div class="bg-card-desc">柔和粉紫与浅桃雾气的轻盈氛围。</div>
+                </div>
+
+                <!-- 已导入的自定义背景卡（无图片时隐藏） -->
+                <div class="bg-card" id="ui-custom-bg-card" data-bg="custom" style="display:none;">
+                  <div class="bg-thumb bg-thumb-custom" id="ui-custom-bg-thumb">
+                    <span class="bg-active-dot"></span>
+                  </div>
+                  <div class="bg-card-title" id="ui-custom-bg-name">自定义壁纸</div>
+                  <div class="bg-card-foot">
+                    <span class="bg-card-desc" id="ui-custom-bg-meta">—</span>
+                    <button type="button" class="bg-remove-btn" id="btn-remove-bg">移除</button>
+                  </div>
+                </div>
+
+                <!-- 导入本地图片入口 -->
+                <button type="button" class="bg-upload-card" id="btn-import-bg">
+                  <span class="bg-upload-plus">+</span>
+                  <span class="bg-upload-title">导入背景图片</span>
+                  <span class="bg-upload-sub">PNG、JPEG 或 WebP，最大 16 MB</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. 位置与透明度调节面板（参考牛码底部滑块面板） -->
+            <div class="glass-card settings-sliders-card">
+              <div class="slider-setting-row">
+                <div class="ss-meta">
+                  <label>横向位置</label>
+                  <p class="hint">图片比窗口更宽时才看得出移动。</p>
+                </div>
+                <div class="ss-control">
+                  <input type="range" id="ui-bg-x" min="0" max="100" step="1" />
+                  <span class="val-tag" id="ui-bg-x-val">50%</span>
+                </div>
+              </div>
+
+              <div class="slider-setting-row">
+                <div class="ss-meta">
+                  <label>纵向位置</label>
+                  <p class="hint">图片比窗口更高时才看得出移动。</p>
+                </div>
+                <div class="ss-control">
+                  <input type="range" id="ui-bg-y" min="0" max="100" step="1" />
+                  <span class="val-tag" id="ui-bg-y-val">50%</span>
+                </div>
+              </div>
+
+              <div class="slider-setting-row">
+                <div class="ss-meta">
+                  <label>面板不透明度</label>
+                  <p class="hint">调低可以更清楚地看到壁纸，调高更利于阅读。</p>
+                </div>
+                <div class="ss-control">
+                  <input type="range" id="ui-panel-opacity" min="0.15" max="1.0" step="0.02" />
+                  <span class="val-tag" id="ui-panel-opacity-val">84%</span>
+                </div>
+              </div>
+
+              <div class="slider-setting-row">
+                <div class="ss-meta">
+                  <label>背景柔和模糊</label>
+                  <p class="hint">为高细节照片增加轻微景深虚化，提升前景文字清晰度。</p>
+                </div>
+                <div class="ss-control">
+                  <input type="range" id="ui-bg-blur" min="0" max="24" step="1" />
+                  <span class="val-tag" id="ui-bg-blur-val">0 px</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div class="account-popover" id="qa-editor" hidden>
+      <div class="apop-head">
+        <strong class="apop-title">账号显示与套餐微调</strong>
+        <span class="apop-sub" id="qa-editor-email">按当前邮箱独立记忆</span>
+      </div>
+      <div class="qa-editor-field">
+        <label class="qa-editor-label" for="qa-edit-name">展示名称</label>
+        <input type="text" id="qa-edit-name" class="qa-text-input" maxlength="40" placeholder="输入自定义展示名称（留空则自动读取）" />
+      </div>
+      <div class="qa-editor-field">
+        <span class="qa-editor-label">套餐档位</span>
+        <div class="qa-tier-group" id="qa-tier-group">
+          <button type="button" class="qa-tier-btn" data-tier="auto">自动</button>
+          <button type="button" class="qa-tier-btn" data-tier="pro">Pro</button>
+          <button type="button" class="qa-tier-btn" data-tier="ultra">Ultra</button>
+          <button type="button" class="qa-tier-btn" data-tier="free">Free</button>
+        </div>
+      </div>
+      <div class="qa-editor-actions">
+        <button type="button" id="qa-edit-reset" class="link-btn">恢复自动</button>
+        <div class="qa-editor-right">
+          <button type="button" id="qa-edit-cancel" class="btn-secondary qa-mini-btn">取消</button>
+          <button type="button" id="qa-edit-save" class="btn-primary qa-mini-btn">保存</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/dashboard/dashboard.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+appId: com.antigravity.pet
+productName: Antigravity Pet
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: assets
+    to: assets
+  - from: hook
+    to: hook
+  - from: native/bin
+    to: native
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dir
+  icon: assets/icon.png
+  extendInfo:
+    LSUIElement: false
+    NSAccessibilityUsageDescription: Antigravity Pet 需要辅助功能权限以追踪 Antigravity 窗口位置并精准贴合显示输入框像素吉祥物。

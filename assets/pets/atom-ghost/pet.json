@@ -1,0 +1,99 @@
+{
+  "version": 2,
+  "id": "atom-ghost",
+  "name": "atom-ghost",
+  "display_name": "星云小幽",
+  "displayName": "星云小幽",
+  "description": "Atom 风格轻量悬浮像素小幽灵，适配输入框上方贴合伴随。",
+  "frame": [
+    96,
+    96
+  ],
+  "cols": 8,
+  "rows": 9,
+  "sheet": "spritesheet.png",
+  "spritesheetPath": "spritesheet.png",
+  "states": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "fps": 6
+    },
+    "thinking": {
+      "row": 8,
+      "frames": 6,
+      "fps": 7
+    },
+    "reading": {
+      "row": 8,
+      "frames": 6,
+      "fps": 8
+    },
+    "searching": {
+      "row": 8,
+      "frames": 6,
+      "fps": 9
+    },
+    "coding": {
+      "row": 7,
+      "frames": 6,
+      "fps": 10
+    },
+    "running": {
+      "row": 7,
+      "frames": 6,
+      "fps": 10
+    },
+    "subagent": {
+      "row": 7,
+      "frames": 6,
+      "fps": 11
+    },
+    "command": {
+      "row": 1,
+      "frames": 8,
+      "fps": 11,
+      "alt": {
+        "row": 2,
+        "frames": 8,
+        "fps": 11
+      },
+      "altEverySeconds": 2.5
+    },
+    "needs_input": {
+      "row": 6,
+      "frames": 6,
+      "fps": 7
+    },
+    "ready": {
+      "row": 4,
+      "frames": 6,
+      "fps": 10,
+      "alt": {
+        "row": 3,
+        "frames": 4,
+        "fps": 7
+      },
+      "altEverySeconds": 1.4,
+      "once": true,
+      "then": "idle"
+    },
+    "happy": {
+      "row": 4,
+      "frames": 6,
+      "fps": 11,
+      "once": true,
+      "then": "idle"
+    },
+    "blocked": {
+      "row": 5,
+      "frames": 8,
+      "fps": 8
+    },
+    "sleep": {
+      "row": 0,
+      "frames": 6,
+      "fps": 2
+    }
+  }
+}

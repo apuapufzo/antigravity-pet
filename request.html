@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>等待确认</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      button:focus { outline: none; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+        overflow: hidden;
+      }
+      .card {
+        width: calc(100% - 10px);
+        margin: 5px;
+        padding: 13px 14px;
+        background: linear-gradient(165deg, rgba(252, 253, 255, 0.97), rgba(242, 246, 255, 0.96));
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 2px solid #1a1a1a;
+        border-radius: 10px;
+        box-shadow: 4px 4px 0 rgba(245, 166, 35, 0.34);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        color: #1c1f2e;
+      }
+      .card.mode-approval {
+        box-shadow: 4px 4px 0 rgba(91, 124, 250, 0.32);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .head-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 800;
+        color: #b45309;
+        white-space: nowrap;
+      }
+      .card.mode-approval .badge {
+        color: #3b5bdb;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        background: #f5a623;
+        border: 1.5px solid #1a1a1a;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+      .card.mode-approval .dot {
+        background: #5b7cfa;
+      }
+      .tag-preview {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 1px 5px;
+        border-radius: 999px;
+        background: rgba(91, 124, 250, 0.14);
+        color: #3b5bdb;
+      }
+      .head-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .countdown {
+        font-family: "SF Mono", monospace;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+        display: none;
+      }
+      .countdown.visible { display: inline-block; }
+      .proj {
+        font-size: 11px;
+        color: #646b7d;
+        font-family: "SF Mono", monospace;
+        max-width: 115px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 270px;
+        overflow-y: auto;
+      }
+      .body.clickable {
+        cursor: pointer;
+        border-radius: 7px;
+        padding: 2px;
+        transition: background 0.12s ease;
+      }
+      .body.clickable:hover {
+        background: rgba(91, 124, 250, 0.05);
+      }
+      .q-block {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .q-title {
+        font-size: 12.5px;
+        font-weight: 650;
+        line-height: 1.45;
+        color: #1c1f2e;
+      }
+      .q-multi {
+        display: inline-block;
+        margin-left: 5px;
+        padding: 0 5px;
+        font-size: 10px;
+        font-weight: 700;
+        border-radius: 4px;
+        background: rgba(91, 124, 250, 0.13);
+        color: #3b5bdb;
+        vertical-align: middle;
+      }
+      .q-options {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .q-opt {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid rgba(28, 31, 46, 0.1);
+        font-size: 11.5px;
+        line-height: 1.38;
+        color: #2f3547;
+      }
+      .q-opt.recommended {
+        border-color: rgba(91, 124, 250, 0.45);
+        background: rgba(91, 124, 250, 0.08);
+      }
+      .q-opt-idx {
+        font-family: "SF Mono", monospace;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: #646b7d;
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+      .q-hint {
+        font-size: 11px;
+        color: #7c8498;
+      }
+      .q-pager {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 8px;
+        border-radius: 7px;
+        background: rgba(91, 124, 250, 0.08);
+        border: 1px solid rgba(91, 124, 250, 0.2);
+        font-size: 11px;
+        font-weight: 600;
+        color: #3b5bdb;
+      }
+      .q-pager.visible {
+        display: flex;
+      }
+      .q-pager-ctrl {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .q-page-btn {
+        width: 22px;
+        height: 20px;
+        border-radius: 5px;
+        border: 1px solid rgba(59, 91, 219, 0.32);
+        background: rgba(255, 255, 255, 0.9);
+        color: #2f49c8;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .q-page-btn:hover:not(:disabled) {
+        background: #5b7cfa;
+        color: #ffffff;
+        border-color: #5b7cfa;
+      }
+      .q-page-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+      .q-page-ind {
+        font-family: "SF Mono", monospace;
+        font-size: 11px;
+        min-width: 34px;
+        text-align: center;
+      }
+      .cmd-box {
+        padding: 8px 10px;
+        border-radius: 7px;
+        background: rgba(28, 31, 46, 0.06);
+        border: 1px solid rgba(28, 31, 46, 0.12);
+        font-family: "SF Mono", monospace;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: #1c1f2e;
+        white-space: pre-wrap;
+        word-break: break-all;
+        max-height: 120px;
+        overflow-y: auto;
+      }
+      .cwd-line {
+        font-family: "SF Mono", monospace;
+        font-size: 10.5px;
+        color: #646b7d;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .actions {
+        display: flex;
+        gap: 7px;
+      }
+      .btn {
+        padding: 7px 10px;
+        border: 1.5px solid #1a1a1a;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: transform 0.08s ease, opacity 0.12s ease;
+      }
+      .btn:active { transform: translateY(1px); }
+      .btn.primary {
+        flex: 1;
+        background: #f5a623;
+        color: #1a1a1a;
+      }
+      .btn.allow {
+        flex: 1;
+        background: #22c55e;
+        color: #ffffff;
+      }
+      .btn.deny {
+        background: #ef4444;
+        color: #ffffff;
+        padding: 7px 14px;
+      }
+      .btn.ghost {
+        background: rgba(255, 255, 255, 0.9);
+        color: #374151;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card" id="req-card">
+      <div class="head">
+        <div class="head-left">
+          <span class="badge" id="req-badge"><span class="dot"></span>需要你的确认</span>
+          <span class="tag-preview" id="req-preview-tag" style="display:none">演示</span>
+        </div>
+        <div class="head-right">
+          <span class="countdown" id="req-countdown"></span>
+          <span class="proj" id="req-proj">Antigravity</span>
+        </div>
+      </div>
+
+      <div class="q-pager" id="q-pager">
+        <span id="q-pager-total">共 2 个待选问题</span>
+        <div class="q-pager-ctrl">
+          <button type="button" class="q-page-btn" id="btn-q-prev" title="上一题">‹</button>
+          <span class="q-page-ind" id="q-page-ind">1 / 2</span>
+          <button type="button" class="q-page-btn" id="btn-q-next" title="下一题">›</button>
+        </div>
+      </div>
+
+      <div class="body" id="req-body"></div>
+
+      <div class="actions" id="actions-question">
+        <button class="btn primary" id="btn-go">前往 Antigravity 处理</button>
+        <button class="btn ghost" id="btn-later">稍后</button>
+      </div>
+
+      <div class="actions" id="actions-approval" style="display:none">
+        <button class="btn allow" id="btn-allow">允许执行</button>
+        <button class="btn deny" id="btn-deny">拒绝</button>
+        <button class="btn ghost" id="btn-ask-host">交给宿主</button>
+      </div>
+    </div>
+    <script type="module" src="/src/request/request-window.ts"></script>
+  </body>
+</html>
