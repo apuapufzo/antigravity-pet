@@ -260,3 +260,9 @@ npm run package:dmg
    ```bash
    rm -rf ~/.antigravity-pet
    ```
+
+---
+
+## 五、开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
