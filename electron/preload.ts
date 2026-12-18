@@ -55,6 +55,8 @@ const agyPetAPI = {
   // ── 状态、会话与指标 ──────────────────────────────────────
   getPetState: (): Promise<PetStatePayload> => ipcRenderer.invoke("state:get"),
   listSessions: (): Promise<SessionSnapshot[]> => ipcRenderer.invoke("sessions:list"),
+  clearSleepingSessions: (): Promise<SessionSnapshot[]> =>
+    ipcRenderer.invoke("sessions:clear-sleeping"),
   getMetrics: (): Promise<MetricsSnapshot> => ipcRenderer.invoke("metrics:get"),
   refreshQuota: (): Promise<MetricsSnapshot> => ipcRenderer.invoke("metrics:refresh-quota"),
   getGrowth: (): Promise<CompanionGrowthSnapshot> => ipcRenderer.invoke("growth:get"),

@@ -768,7 +768,17 @@
               <h2>活跃会话</h2>
               <p class="page-subtitle">来自 Antigravity.app / Antigravity IDE.app / CLI 的实时任务会话，点击卡片可唤起对应宿主窗口</p>
             </div>
-            <button id="btn-dispatch-from-tab" class="btn-primary">快捷派发任务</button>
+            <div class="sessions-header-actions">
+              <button id="btn-clear-sleeping-sessions" class="btn-secondary">清理已休眠</button>
+              <button id="btn-dispatch-from-tab" class="btn-primary">快捷派发任务</button>
+            </div>
+          </div>
+          <div class="sessions-toolbar">
+            <div class="seg-group" id="sessions-scope-seg">
+              <button class="seg-btn active" data-scope="active" id="ss-tab-active">主会话</button>
+              <button class="seg-btn" data-scope="all" id="ss-tab-all">全部（含子代理）</button>
+            </div>
+            <span class="hint" id="sessions-filter-hint">默认隐藏已结束的一次性子代理</span>
           </div>
           <div id="session-list" class="session-list">
             <p class="empty-hint">暂无实时会话。完成 Hooks 接入并在 Antigravity 中发起对话后将自动同步。</p>

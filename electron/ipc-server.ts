@@ -592,6 +592,35 @@ export class SessionStateServer {
   }
 
   /**
+   * 清理所有已进入休眠（sleep）状态的历史会话（同时移除对应磁盘快照，避免重启后再次恢复）。
+   * @returns 清理的会话条数
+   */
+  clearSleepingSessions(): number {
+    const now = Date.now();
+    let removed = 0;
+    for (const [id, session] of [...this.sessions.entries()]) {
+      const eff = computeEffectiveState(session.state, session.updatedAt, now, this.idleFadeSeconds);
+      if (eff === "sleep") {
+        this.sessions.delete(id);
+        if (this.activeConversationId === id) {
+          this.activeConversationId = null;
+        }
+        try {
+          const diskPath = path.join(SESSIONS_DIR, `${id}.json`);
+          if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+        } catch {
+          // 忽略删除异常
+        }
+        removed += 1;
+      }
+    }
+    if (removed > 0) {
+      this.callbacks.onStateChanged();
+    }
+    return removed;
+  }
+
+  /**
    * 定时重算衰减状态；若有变化则触发广播。
    * @returns 无返回值
    */

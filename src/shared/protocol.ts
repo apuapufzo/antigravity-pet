@@ -294,6 +294,14 @@ export interface SessionSnapshot {
   event: string;
   toolName?: string;
   toolDetail?: string;
+  /** 真实会话标题（来自 transcript 首条请求或最近用户输入摘要） */
+  title?: string;
+  /** 会话所属角色类型（主 / 子 / 蜂） */
+  agentRole?: AgentRoleType;
+  /** 会话角色展示标签（主 / 子1 / 蜂1） */
+  agentLabel?: string;
+  /** 所属根会话 ID */
+  rootConversationId?: string;
   project?: string;
   cwd?: string;
   modelName?: string;

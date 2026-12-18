@@ -36,6 +36,7 @@ export interface AgyPetAPI {
 
   getPetState: () => Promise<PetStatePayload>;
   listSessions: () => Promise<SessionSnapshot[]>;
+  clearSleepingSessions: () => Promise<SessionSnapshot[]>;
   getMetrics: () => Promise<MetricsSnapshot>;
   refreshQuota: () => Promise<MetricsSnapshot>;
   getGrowth: () => Promise<CompanionGrowthSnapshot>;

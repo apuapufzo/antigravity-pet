@@ -670,6 +670,7 @@ export class StatsStore {
     entries: CallHistoryEntry[];
     roleMap: Map<string, ConversationRoleInfo>;
   } | null = null;
+  private roleMapMemo: Map<string, ConversationRoleInfo> | null = null;
   private growthMemo: CompanionGrowthSnapshot | null = null;
   private cacheSaveTimer: NodeJS.Timeout | null = null;
   private cacheDirty = false;
@@ -714,6 +715,7 @@ export class StatsStore {
       this.hookCalls.length = MAX_STORED_HOOK_CALLS;
     }
     this.mergedMemo = null;
+    this.roleMapMemo = null;
     this.growthMemo = null;
     this.saveHookCalls();
   }
@@ -752,6 +754,7 @@ export class StatsStore {
       }
       if (changed) {
         this.mergedMemo = null;
+        this.roleMapMemo = null;
         this.growthMemo = null;
         this.lastScanAt = Date.now();
         this.scheduleSaveTranscriptCache();
@@ -815,6 +818,7 @@ export class StatsStore {
       this.lastScanAt = Date.now();
       if (scannedFiles > 0 || forceFull) {
         this.mergedMemo = null;
+        this.roleMapMemo = null;
         this.growthMemo = null;
         this.scheduleSaveTranscriptCache();
       }
@@ -865,6 +869,7 @@ export class StatsStore {
     this.lastScanAt = Date.now();
     if (scannedFiles > 0 || forceFull) {
       this.mergedMemo = null;
+      this.roleMapMemo = null;
       this.growthMemo = null;
       this.scheduleSaveTranscriptCache();
     }
@@ -919,6 +924,19 @@ export class StatsStore {
     }
 
     return roleMap;
+  }
+
+  /**
+   * 查询单个会话的真实标题与 主 / 子 / 蜂 角色元数据（带内存缓存，O(1) 命中）。
+   * @param conversationId 会话 UUID
+   * @returns 角色与标题元数据；无日志记录时返回 null
+   */
+  getSessionMeta(conversationId: string): ConversationRoleInfo | null {
+    if (!conversationId) return null;
+    if (!this.roleMapMemo) {
+      this.roleMapMemo = this.mergedMemo?.roleMap ?? this.buildRoleMap();
+    }
+    return this.roleMapMemo.get(conversationId) ?? null;
   }
 
   /**

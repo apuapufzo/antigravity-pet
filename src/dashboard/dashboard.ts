@@ -67,6 +67,7 @@ let selApprovalTimeout: CustomSelect;
 let activeTab = "desktop-pet";
 let activeStatsWindow: StatsWindowKey = "1d";
 let activeCallsRoleFilter: "all" | AgentRoleType = "all";
+let activeSessionsScope: "active" | "all" = "active";
 let activeRankTab: "models" | "projects" | "sessions" = "models";
 let activeRankSort: "tokens" | "cost" | "speed" | "calls" = "tokens";
 let latestMetrics: MetricsSnapshot | null = null;
@@ -1449,42 +1450,105 @@ function restartStatsAutoRefresh(): void {
   }, sec * 1000);
 }
 
+/** 运行中的子代理在「主会话」视图下保持可见，完成后自动折叠至「全部」 */
+const ACTIVE_SUBAGENT_STATES = new Set<PetStateName>([
+  "thinking",
+  "reading",
+  "coding",
+  "command",
+  "searching",
+  "subagent",
+  "running",
+  "needs_input",
+]);
+
 /**
- * 渲染活跃会话卡片列表。
+ * 转义 HTML 特殊字符，防止真实会话标题中的尖括号或引号破坏 DOM。
+ * @param text 原始文本
+ * @returns 安全 HTML 文本
+ */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * 渲染活跃会话卡片列表（展示真实会话标题、主/子/蜂角色徽章、工作区标签并默认折叠已结束子代理）。
  * @param sessions 会话快照数组
  * @returns 无返回值
  */
 function renderSessions(sessions: SessionSnapshot[]): void {
   latestSessions = sessions;
   const listEl = byId<HTMLDivElement>("session-list");
-  const sig = sessions
+
+  const primaryList = sessions.filter((s) => {
+    const isSubOrSwarm = s.agentRole === "sub" || s.agentRole === "swarm";
+    if (!isSubOrSwarm) return true;
+    return ACTIVE_SUBAGENT_STATES.has(s.effectiveState);
+  });
+  const foldedSubCount = Math.max(0, sessions.length - primaryList.length);
+  const sleepingCount = sessions.filter((s) => s.effectiveState === "sleep").length;
+
+  byId("ss-tab-active").textContent = `主会话 (${primaryList.length})`;
+  byId("ss-tab-all").textContent = `全部（含子代理 ${sessions.length}）`;
+  byId("sessions-filter-hint").textContent =
+    activeSessionsScope === "active" && foldedSubCount > 0
+      ? `已自动折叠 ${foldedSubCount} 个已结束子代理，切换「全部」可查看`
+      : "点击任意卡片可唤起对应宿主窗口";
+
+  const clearBtn = byId<HTMLButtonElement>("btn-clear-sleeping-sessions");
+  clearBtn.disabled = sleepingCount === 0;
+  clearBtn.textContent = sleepingCount > 0 ? `清理已休眠 (${sleepingCount})` : "清理已休眠";
+
+  const visibleList = activeSessionsScope === "active" ? primaryList : sessions;
+  const sig = `${activeSessionsScope}|${visibleList
     .map(
       (s) =>
-        `${s.conversationId}:${s.effectiveState}:${s.toolDetail ?? ""}:${s.modelName ?? ""}:${s.updatedAt}:${s.tokens?.turns ?? 0}`,
+        `${s.conversationId}:${s.title ?? ""}:${s.agentLabel ?? ""}:${s.effectiveState}:${s.toolDetail ?? ""}:${s.modelName ?? ""}:${s.updatedAt}:${s.tokens?.turns ?? 0}`,
     )
-    .join("|");
+    .join("|")}`;
   if (sig === lastSessionsRenderSig) return;
   lastSessionsRenderSig = sig;
 
-  if (sessions.length === 0) {
-    listEl.innerHTML = `<p class="empty-hint">暂无实时会话。请先在「接入与说明」页安装 Hooks，随后在 Antigravity 中发起任意对话即可自动同步。</p>`;
+  if (visibleList.length === 0) {
+    listEl.innerHTML =
+      sessions.length > 0
+        ? `<p class="empty-hint">当前暂无活跃主会话，已折叠 ${foldedSubCount} 条历史子代理记录（可切换上方「全部」查看）。</p>`
+        : `<p class="empty-hint">暂无实时会话。请先在「接入与说明」页安装 Hooks，随后在 Antigravity 中发起任意对话即可自动同步。</p>`;
     return;
   }
   listEl.innerHTML = "";
-  for (const s of sessions) {
+  for (const s of visibleList) {
     const card = document.createElement("div");
     card.className = "session-card";
     const tokText = s.tokens
       ? `Token ${fmtTokens(s.tokens.inputTokens + s.tokens.outputTokens)} · 缓存 ${s.tokens.cacheHitRate}%`
       : "暂无用量";
     const timeStr = new Date(s.updatedAt).toLocaleTimeString("zh-CN");
+    const roleCls =
+      s.agentRole === "swarm"
+        ? "role-swarm"
+        : s.agentRole === "sub"
+          ? "role-sub"
+          : "role-main";
+    const roleLabel = s.agentLabel || "主";
+    const displayTitle = s.title || s.project || `会话 #${s.conversationId.slice(0, 8)}`;
+    const shortId = s.conversationId.slice(0, 8);
     card.innerHTML = `
       <div class="session-left">
         <div class="session-title">
-          <span>${s.project || "Antigravity"}</span>
-          <span class="client-tag">${s.client}</span>
+          <span class="role-pill ${roleCls}">${escapeHtml(roleLabel)}</span>
+          <span class="session-title-text" title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</span>
         </div>
-        <div class="session-meta">${s.toolDetail || STATE_LABELS[s.effectiveState]} · ${s.modelName || "默认模型"} · ${tokText} · ${timeStr}</div>
+        <div class="session-tags">
+          <span class="session-project-tag">${escapeHtml(s.project || "Antigravity")}</span>
+          <span class="client-tag">${escapeHtml(s.client)}</span>
+          <span class="session-id-tag">#${escapeHtml(shortId)}</span>
+        </div>
+        <div class="session-meta">${escapeHtml(s.toolDetail || STATE_LABELS[s.effectiveState])} · ${escapeHtml(s.modelName || "默认模型")} · ${tokText} · ${timeStr}</div>
       </div>
       <div class="session-state-pill">
         <span class="pb-dot" style="background:${STATE_COLORS[s.effectiveState]}"></span>
@@ -2207,6 +2271,22 @@ function bindEvents(): void {
   // ── 会话与接入说明页按钮 ──
   byId("btn-dispatch-from-tab").addEventListener("click", () => {
     void bridge.openDispatchWindow();
+  });
+  byId("btn-clear-sleeping-sessions").addEventListener("click", async () => {
+    const next = await bridge.clearSleepingSessions();
+    lastSessionsRenderSig = null;
+    renderSessions(next);
+  });
+  document.querySelectorAll<HTMLButtonElement>("#sessions-scope-seg .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const scope = btn.dataset.scope as "active" | "all" | undefined;
+      if (!scope) return;
+      activeSessionsScope = scope;
+      document.querySelectorAll<HTMLButtonElement>("#sessions-scope-seg .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.scope === scope);
+      });
+      renderSessions(latestSessions);
+    });
   });
   byId("btn-recheck-env").addEventListener("click", async () => {
     const btn = byId<HTMLButtonElement>("btn-recheck-env");

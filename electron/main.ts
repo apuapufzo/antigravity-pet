@@ -34,6 +34,7 @@ import type {
   PetLibraryItem,
   PetStateName,
   PetStatePayload,
+  SessionSnapshot,
   StatsWindowKey,
 } from "../src/shared/protocol";
 import { STATE_LABELS } from "../src/shared/tool-labels";
@@ -278,6 +279,44 @@ function maybeEmitLowQuotaPersonaBubble(): void {
     text: "吃太撑啦，5h 配额快见底咯",
     shortText: "5h 配额偏低",
     ts: now,
+  });
+}
+
+/**
+ * 从最近用户输入清洗紧凑会话标题摘要（当 transcript 尚未完成扫描时作为回退）。
+ * @param raw 原始输入文本
+ * @returns 清洗后的短标题
+ */
+function summarizeUserInput(raw?: string): string {
+  if (!raw) return "";
+  const match = raw.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
+  const cleaned = (match ? match[1] : raw).replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  return cleaned.length > 40 ? `${cleaned.slice(0, 39)}…` : cleaned;
+}
+
+/**
+ * 为实时会话快照补全真实会话标题与 主 / 子 / 蜂 角色归属。
+ * @param sessions 原始实时会话数组
+ * @returns 补全标题与角色后的会话数组
+ */
+function enrichSessions(sessions: SessionSnapshot[]): SessionSnapshot[] {
+  return sessions.map((s) => {
+    const meta = statsStore ? statsStore.getSessionMeta(s.conversationId) : null;
+    const shortId = s.conversationId.slice(0, 8);
+    const metaTitle = meta?.title && meta.title !== shortId ? meta.title : "";
+    const title = metaTitle || summarizeUserInput(s.lastUserInput) || `会话 #${shortId}`;
+    return {
+      ...s,
+      title,
+      agentRole: meta?.role ?? "main",
+      agentLabel: meta?.label ?? "主",
+      rootConversationId: meta?.rootId ?? s.conversationId,
+      project:
+        s.project && s.project !== "Antigravity"
+          ? s.project
+          : meta?.project || s.project || "Antigravity",
+    };
   });
 }
 
@@ -721,7 +760,11 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("state:get", () => buildPetStatePayload());
-  ipcMain.handle("sessions:list", () => stateServer.listSessions());
+  ipcMain.handle("sessions:list", () => enrichSessions(stateServer.listSessions()));
+  ipcMain.handle("sessions:clear-sleeping", () => {
+    stateServer.clearSleepingSessions();
+    return enrichSessions(stateServer.listSessions());
+  });
   ipcMain.handle("metrics:get", () => metricsManager.getSnapshot());
   ipcMain.handle("metrics:refresh-quota", () => metricsManager.refreshQuota());
   ipcMain.handle("growth:get", () => statsStore.getGrowthSnapshot());
@@ -1268,7 +1311,7 @@ app.whenReady().then(() => {
     onStateChanged: () => {
       const payload = buildPetStatePayload();
       windowManager.broadcast("pet:state", payload);
-      windowManager.broadcast("sessions:updated", stateServer.listSessions());
+      windowManager.broadcast("sessions:updated", enrichSessions(stateServer.listSessions()));
       scheduleTrayRebuild();
       if (payload.state === "ready" || payload.state === "idle") {
         maybeEmitTaskEndPersonaBubbles();
@@ -1352,6 +1395,7 @@ app.whenReady().then(() => {
         "calls:updated",
         statsStore.getRecentCalls(currentConfig.metrics.recentCallsLimit),
       );
+      windowManager.broadcast("sessions:updated", enrichSessions(stateServer.listSessions()));
       // 首次历史日志聚合完成后静默建立基线，避免把历史已达成的等级连弹升级气泡
       syncGrowthSnapshot(false);
       growthBaselineReady = true;
