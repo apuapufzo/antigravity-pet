@@ -2,6 +2,8 @@
 
 **Antigravity Pet** 是一款专为 macOS 设计的 **Antigravity 双形态像素桌面宠物与实时状态伴侣**。通过官方 Hooks 实时同步任务执行状态、账号配额、上下文占用与多维用量统计，提供**始终置顶的桌面宠物**与**自动贴合客户端输入框上方的轻量像素吉祥物**两种独立形态，并内置轻量伴侣成长等级、周度习惯称号与像素烟花特效。
 
+> **快速下载安装**：前往本仓库 [Releases 页面](https://github.com/apuapufzo/antigravity-pet/releases) 下载最新 `macOS (Apple Silicon / arm64)` `.dmg` 安装包，拖入「应用程序」文件夹即可使用（首次打开前请先查看下方「四、安装与首次打开说明」）。
+
 ---
 
 ## 一、核心功能一览
@@ -191,14 +193,25 @@
 
 ## 四、安装、开发与日常维护
 
-### 1. 环境要求
+### 1. 直接下载发行版安装（普通用户推荐）
+1. 前往 [GitHub Releases](https://github.com/apuapufzo/antigravity-pet/releases) 下载最新的 `Antigravity Pet-x.x.x-arm64.dmg`。
+2. 双击打开 `.dmg`，将 `Antigravity Pet.app` 拖入 `/Applications`（应用程序）目录。
+3. **下载发行版前请了解以下 3 项真实环境说明**：
+   - **芯片架构说明**：当前预构建发行包面向 **Apple Silicon（M1 / M2 / M3 / M4，`arm64`）** macOS 14+。如使用 Intel Mac，请参考下方「从源码构建」本地编译。
+   - **解除 macOS 未公证隔离提示**：应用目前采用开源 Ad-hoc 签名，未经过付费 Apple Developer ID 公证。从网页下载后首次打开若提示“应用已损坏”或“无法验证开发者”，请在终端执行以下一行标准命令清除下载隔离属性后再打开：
+     ```bash
+     xattr -cr "/Applications/Antigravity Pet.app"
+     ```
+   - **Hooks 实时同步前置条件**：实时状态联动通过本机 `Node.js`（18+）运行轻量桥接脚本。应用会自动探测 `nvm`、Homebrew（`/opt/homebrew/bin/node`）与 `/usr/local/bin/node`（也可通过环境变量 `AGY_PET_NODE_BIN` 指定自定义路径）。
+
+### 2. 从源码构建与开发命令
 - **操作系统**：macOS 14 (Sonoma) 及以上
 - **开发构建依赖**：Node.js 22+、Xcode Command Line Tools（提供 `swiftc` 用于编译原生窗口追踪助手）
 
-### 2. 常用命令
 ```bash
-# 进入项目目录
-cd ~/workspace/antigravity-pet
+# 克隆仓库并进入目录
+git clone https://github.com/apuapufzo/antigravity-pet.git
+cd antigravity-pet
 
 # 安装依赖
 npm install
@@ -212,7 +225,7 @@ npm start
 # 打包并安装到 /Applications/Antigravity Pet.app
 npm run install:mac
 
-# 生成可分发的 DMG 安装镜像（输出至 release/ 目录）
+# 生成经过深度 Ad-hoc 签名的可分发 DMG 镜像（输出至 release/ 目录）
 npm run package:dmg
 ```
 

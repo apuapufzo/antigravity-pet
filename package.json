@@ -12,7 +12,7 @@
     "build:all": "npm run build:native && npm run build:electron && npm run build:renderer",
     "start": "npm run build:all && electron .",
     "package:mac": "npm run build:all && electron-builder --mac dir && codesign --force --deep --sign - 'release/mac-arm64/Antigravity Pet.app'",
-    "package:dmg": "npm run build:all && electron-builder --mac dmg",
+    "package:dmg": "npm run package:mac && electron-builder --mac dmg --prepackaged 'release/mac-arm64/Antigravity Pet.app'",
     "install:mac": "npm run package:mac && (pkill -x 'Antigravity Pet' || true) && sleep 1 && rm -rf '/Applications/Antigravity Pet.app' && ditto 'release/mac-arm64/Antigravity Pet.app' '/Applications/Antigravity Pet.app' && touch '/Applications/Antigravity Pet.app'",
     "test": "vitest run",
     "test:watch": "vitest"
