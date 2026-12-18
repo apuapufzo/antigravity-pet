@@ -8,15 +8,15 @@
 
 | 桌面宠物与单击指标浮卡 | 快捷派发任务浮窗 |
 | :---: | :---: |
-| ![桌面宠物与单击指标浮卡](docs/screenshots/pet-hover-card.png) | ![快捷派发任务浮窗](docs/screenshots/quick-dispatch.png) |
+| ![桌面宠物与单击指标浮卡](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/pet-hover-card.png) | ![快捷派发任务浮窗](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/quick-dispatch.png) |
 
 | 桌面宠物与伴侣成长预览 | 官方配额与上下文监控 |
 | :---: | :---: |
-| ![桌面宠物与伴侣成长预览](docs/screenshots/desktop-pet-preview.png) | ![官方配额与上下文监控](docs/screenshots/metrics-quota.png) |
+| ![桌面宠物与伴侣成长预览](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/desktop-pet-preview.png) | ![官方配额与上下文监控](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/metrics-quota.png) |
 
 | 多维用量趋势与统计 | 活跃会话管理（真实标题与子代理折叠） |
 | :---: | :---: |
-| ![多维用量趋势与统计](docs/screenshots/usage-stats.png) | ![活跃会话管理](docs/screenshots/active-sessions.png) |
+| ![多维用量趋势与统计](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/usage-stats.png) | ![活跃会话管理](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/active-sessions.png) |
 
 ---
 
