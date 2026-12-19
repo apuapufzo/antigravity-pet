@@ -4536,3 +4536,124 @@ html[data-theme="dark"] .px-dp-confirm {
   border-color: rgba(255, 255, 255, 0.45);
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.72);
 }
+
+/* ── 主界面设置：界面风格双卡行 ── */
+.ui-style-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ── 液态玻璃模式（默认）：将日历/时间选择器与进度条统一为柔和仿 Apple 毛玻璃质感 ── */
+html[data-ui-style="glass"] .px-picker-trigger {
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(28, 31, 46, 0.12);
+  box-shadow: none;
+}
+
+html[data-ui-style="glass"] .px-picker-trigger:hover {
+  border-color: rgba(91, 124, 250, 0.42);
+  box-shadow: 0 2px 8px rgba(26, 36, 66, 0.06);
+}
+
+html[data-ui-style="glass"] .px-picker-trigger.open {
+  border-color: var(--accent, #5b7cfa);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(91, 124, 250, 0.16));
+}
+
+html[data-ui-style="glass"] .px-picker-pop {
+  border-radius: 14px;
+  border: 1px solid rgba(28, 31, 46, 0.1);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: 0 14px 36px rgba(26, 36, 66, 0.16), 0 2px 8px rgba(26, 36, 66, 0.06);
+}
+
+html[data-ui-style="glass"] .px-dp-head,
+html[data-ui-style="glass"] .px-tp-head {
+  border: none;
+  border-bottom: 1px solid rgba(28, 31, 46, 0.08);
+}
+
+html[data-ui-style="glass"] .px-dp-foot {
+  border: none;
+  border-top: 1px solid rgba(28, 31, 46, 0.08);
+}
+
+html[data-ui-style="glass"] .px-dp-nav,
+html[data-ui-style="glass"] .px-dp-quick,
+html[data-ui-style="glass"] .px-tp-qmin {
+  border-radius: 8px;
+  border: 1px solid rgba(28, 31, 46, 0.1);
+  box-shadow: none;
+}
+
+html[data-ui-style="glass"] .px-dp-cell,
+html[data-ui-style="glass"] .px-tp-opt {
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+html[data-ui-style="glass"] .px-dp-cell.today:not(.selected) {
+  border: 1px solid var(--accent, #5b7cfa);
+  background: var(--accent-soft, rgba(91, 124, 250, 0.12));
+  color: var(--accent, #5b7cfa);
+}
+
+html[data-ui-style="glass"] .px-dp-cell.selected,
+html[data-ui-style="glass"] .px-dp-cell.selected:hover,
+html[data-ui-style="glass"] .px-tp-opt.selected,
+html[data-ui-style="glass"] .px-tp-opt.selected:hover,
+html[data-ui-style="glass"] .px-dp-confirm {
+  background: var(--accent, #5b7cfa);
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: 0 3px 10px var(--accent-glow, rgba(91, 124, 250, 0.34));
+}
+
+html[data-ui-style="glass"] .px-tp-readout {
+  border-radius: 10px;
+  border: 1px solid rgba(91, 124, 250, 0.16);
+}
+
+html[data-ui-style="glass"] .px-tp-col {
+  border-radius: 10px;
+}
+
+html[data-ui-style="glass"] .quota-track {
+  border-radius: 999px;
+  border: 1px solid rgba(28, 31, 46, 0.08);
+  box-shadow: inset 0 1px 2px rgba(20, 28, 52, 0.08);
+  height: 9px;
+}
+
+html[data-ui-style="glass"] .quota-fill {
+  border-radius: 999px;
+}
+
+html[data-ui-style="glass"][data-theme="dark"] .px-picker-trigger {
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+html[data-ui-style="glass"][data-theme="dark"] .px-picker-pop {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(26, 32, 48, 0.96);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+}
+
+html[data-ui-style="glass"][data-theme="dark"] .px-dp-head,
+html[data-ui-style="glass"][data-theme="dark"] .px-tp-head {
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+html[data-ui-style="glass"][data-theme="dark"] .px-dp-foot {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+html[data-ui-style="glass"][data-theme="dark"] .quota-track {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.12);
+}

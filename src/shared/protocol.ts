@@ -150,6 +150,9 @@ export interface ToolApprovalConfig {
 /** 主界面主题模式（system=跟随系统 / light=浅色 / dark=深色） */
 export type ThemeMode = "system" | "light" | "dark";
 
+/** 主界面视觉风格（glass=仿 Apple 液态玻璃 / pixel=全像素复古） */
+export type UiStyleMode = "glass" | "pixel";
+
 /** 主界面背景预设类型 */
 export type BackgroundPresetId = "default" | "celadon" | "sunset" | "aurora" | "sakura" | "custom";
 
@@ -165,6 +168,8 @@ export interface CustomBackgroundMeta {
 /** 主界面外观与背景配置 */
 export interface UiConfig {
   theme: ThemeMode;
+  /** 主界面视觉风格（glass=液态玻璃 / pixel=像素复古） */
+  uiStyle: UiStyleMode;
   /** 主界面整体窗口不透明度（0.55 - 1.0） */
   windowOpacity: number;
   /** 面板/卡片不透明度（0.40 - 1.0，调低可更清楚看到壁纸） */

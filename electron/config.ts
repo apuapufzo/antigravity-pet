@@ -106,6 +106,7 @@ export function createDefaultConfig(): AppConfig {
     },
     ui: {
       theme: "system",
+      uiStyle: "glass",
       windowOpacity: 1.0,
       panelOpacity: 0.84,
       accentColor: "#5b7cfa",
@@ -226,6 +227,10 @@ export function mergeConfig(base: AppConfig, incoming: Partial<AppConfig> | null
         incoming.ui?.theme === "system"
           ? incoming.ui.theme
           : base.ui.theme,
+      uiStyle:
+        incoming.ui?.uiStyle === "glass" || incoming.ui?.uiStyle === "pixel"
+          ? incoming.ui.uiStyle
+          : base.ui.uiStyle,
       windowOpacity:
         typeof incoming.ui?.windowOpacity === "number"
           ? Math.max(0, Math.min(1, incoming.ui.windowOpacity))

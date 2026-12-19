@@ -1,0 +1,455 @@
+/**
+ * Antigravity Pet · 全控件像素复古主题层（Pixel Retro UI Style）
+ *
+ * 设计原则（全覆盖 + 两级克制描边，杜绝遗漏圆角控件，也拒绝“厚黑框套黑框”）：
+ * 1. 一级像素框（--px-ink，1.5px 深石板蓝灰 + 轻量 3px 硬阴影）：顶层主卡片、主按钮、激活导航、开关、进度条与弹出浮层
+ * 2. 二级轻描边（--px-line，1px 淡灰蓝，无重投影）：内部嵌套容器、普通输入框、筛选芯片、次要按钮与色板方块
+ * 3. 覆盖全应用 8 个菜单页的全部按钮、芯片、下拉、自定义数字输入、色块、状态点、分段栏、表格节点与日历时间选择器
+ * 4. 完整兼容浅色 / 深色主题、自定义壁纸透视与智能取色（--accent），零侵入业务逻辑
+ */
+
+html[data-ui-style="pixel"] {
+  --px-ink: rgba(45, 56, 86, 0.72);
+  --px-line: rgba(45, 56, 86, 0.24);
+  --px-line-hover: rgba(45, 56, 86, 0.48);
+  --px-shadow: rgba(34, 44, 72, 0.12);
+  --px-shadow-strong: rgba(34, 44, 72, 0.34);
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+}
+
+html[data-ui-style="pixel"][data-theme="dark"] {
+  --px-ink: rgba(168, 186, 255, 0.34);
+  --px-line: rgba(168, 186, 255, 0.16);
+  --px-line-hover: rgba(168, 186, 255, 0.38);
+  --px-shadow: rgba(0, 0, 0, 0.38);
+  --px-shadow-strong: rgba(0, 0, 0, 0.62);
+}
+
+/* ── 侧边栏导航、底部快捷按钮与账号卡片 ── */
+html[data-ui-style="pixel"] .sidebar {
+  border-right: 1.5px dashed var(--px-line);
+}
+
+html[data-ui-style="pixel"] .nav-item {
+  border-radius: 5px;
+  border: 1px solid transparent;
+  transition: background 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease, transform 0.08s ease;
+}
+
+html[data-ui-style="pixel"] .nav-item:hover {
+  border-color: var(--px-line);
+  box-shadow: 2px 2px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .nav-item.active {
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 2.5px 2.5px 0 var(--px-shadow-strong);
+  font-weight: 700;
+}
+
+html[data-ui-style="pixel"] .nav-item:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .quick-host-btn,
+html[data-ui-style="pixel"] .live-pill,
+html[data-ui-style="pixel"] .sidebar-settings-btn,
+html[data-ui-style="pixel"] .sidebar-account,
+html[data-ui-style="pixel"] .sp-theme-btn {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+  box-shadow: 2px 2px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .quick-host-btn:hover,
+html[data-ui-style="pixel"] .sidebar-settings-btn:hover,
+html[data-ui-style="pixel"] .sidebar-account:hover,
+html[data-ui-style="pixel"] .sp-theme-btn:hover {
+  border-color: var(--px-line-hover);
+}
+
+html[data-ui-style="pixel"] .quick-host-btn:active,
+html[data-ui-style="pixel"] .sidebar-settings-btn:active,
+html[data-ui-style="pixel"] .account-refresh-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .account-avatar-ring,
+html[data-ui-style="pixel"] .account-avatar-gap,
+html[data-ui-style="pixel"] .account-avatar {
+  border-radius: 6px;
+}
+
+html[data-ui-style="pixel"] .account-refresh-btn {
+  border-radius: 4px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .live-dot,
+html[data-ui-style="pixel"] .pb-dot,
+html[data-ui-style="pixel"] .dot-inline,
+html[data-ui-style="pixel"] .bg-active-dot,
+html[data-ui-style="pixel"] .step-rail.rail-start::after,
+html[data-ui-style="pixel"] .step-rail.rail-end::after,
+html[data-ui-style="pixel"] .step-rail.rail-single::after {
+  border-radius: 2px;
+}
+
+/* ── 一级主卡片与浮层（1.5px 柔和像素外框 + 轻量硬投影） ── */
+html[data-ui-style="pixel"] .glass-card {
+  border-radius: 6px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 3px 3px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .qa-editor {
+  border-radius: 6px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 3px 3px 0 var(--px-shadow);
+}
+
+/* ── 二级嵌套容器（1px 轻描边、无重影，清爽分明） ── */
+html[data-ui-style="pixel"] .preview-stage,
+html[data-ui-style="pixel"] .mock-prompt-stage,
+html[data-ui-style="pixel"] .growth-panel,
+html[data-ui-style="pixel"] .context-usage-box,
+html[data-ui-style="pixel"] .stat-box,
+html[data-ui-style="pixel"] .quota-item,
+html[data-ui-style="pixel"] .session-card,
+html[data-ui-style="pixel"] .setup-card,
+html[data-ui-style="pixel"] .approval-settings,
+html[data-ui-style="pixel"] .rem-item,
+html[data-ui-style="pixel"] .pet-card,
+html[data-ui-style="pixel"] .theme-mode-card,
+html[data-ui-style="pixel"] .bg-card {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .rem-editor-box {
+  border-radius: 5px;
+  border: 1px dashed var(--px-line);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .session-card:hover,
+html[data-ui-style="pixel"] .rem-item:hover,
+html[data-ui-style="pixel"] .pet-card:hover,
+html[data-ui-style="pixel"] .theme-mode-card:hover,
+html[data-ui-style="pixel"] .bg-card:hover {
+  border-color: var(--px-line-hover);
+  box-shadow: 2px 2px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .pet-card.selected,
+html[data-ui-style="pixel"] .theme-mode-card.active,
+html[data-ui-style="pixel"] .bg-card.selected {
+  border: 1.5px solid var(--accent);
+  box-shadow: 2.5px 2.5px 0 var(--accent-soft);
+}
+
+html[data-ui-style="pixel"] .tm-icon,
+html[data-ui-style="pixel"] .bg-thumb,
+html[data-ui-style="pixel"] .bg-upload-plus {
+  border-radius: 4px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .preview-bubble,
+html[data-ui-style="pixel"] .mock-input-box {
+  border-radius: 5px;
+  border: 1px solid var(--px-ink);
+  box-shadow: 2px 2px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .mock-send-dot {
+  border-radius: 4px;
+  border: 1px solid var(--px-ink);
+}
+
+html[data-ui-style="pixel"] .section-divider,
+html[data-ui-style="pixel"] .approval-divider {
+  border-top-style: dashed;
+  border-top-width: 1px;
+  border-top-color: var(--px-line);
+}
+
+/* ── 全部按钮、模拟状态芯片、筛选芯片与分段控制器 ── */
+html[data-ui-style="pixel"] .btn-primary,
+html[data-ui-style="pixel"] .cs-custom-apply {
+  border-radius: 5px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 2.5px 2.5px 0 var(--px-shadow-strong);
+  transition: filter 0.1s ease, transform 0.06s ease, box-shadow 0.06s ease;
+}
+
+html[data-ui-style="pixel"] .btn-secondary {
+  border-radius: 5px;
+  border: 1px solid var(--px-line-hover);
+  box-shadow: 2px 2px 0 var(--px-shadow);
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.06s ease, box-shadow 0.06s ease;
+}
+
+html[data-ui-style="pixel"] .mini-chip-btn,
+html[data-ui-style="pixel"] .growth-fx-btn,
+html[data-ui-style="pixel"] .wl-quiet-add-btn,
+html[data-ui-style="pixel"] .wl-quiet-del,
+html[data-ui-style="pixel"] .rem-op-btn,
+html[data-ui-style="pixel"] .rem-preset-chip,
+html[data-ui-style="pixel"] .qa-tier-btn,
+html[data-ui-style="pixel"] .sim-chip,
+html[data-ui-style="pixel"] .quota-filter-chip,
+html[data-ui-style="pixel"] .ap-chip {
+  border-radius: 4px;
+  border: 1px solid var(--px-line);
+  box-shadow: none;
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.06s ease, box-shadow 0.06s ease;
+}
+
+html[data-ui-style="pixel"] .mini-chip-btn:hover,
+html[data-ui-style="pixel"] .growth-fx-btn:hover,
+html[data-ui-style="pixel"] .wl-quiet-add-btn:hover,
+html[data-ui-style="pixel"] .wl-quiet-del:hover,
+html[data-ui-style="pixel"] .rem-op-btn:hover,
+html[data-ui-style="pixel"] .rem-preset-chip:hover,
+html[data-ui-style="pixel"] .qa-tier-btn:hover,
+html[data-ui-style="pixel"] .sim-chip:hover,
+html[data-ui-style="pixel"] .quota-filter-chip:hover,
+html[data-ui-style="pixel"] .ap-chip:hover {
+  border-color: var(--accent);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .sim-chip.active,
+html[data-ui-style="pixel"] .qa-tier-btn.active,
+html[data-ui-style="pixel"] .quota-filter-chip:has(input:checked),
+html[data-ui-style="pixel"] .ap-chip:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: 1.5px 1.5px 0 var(--accent-soft);
+}
+
+html[data-ui-style="pixel"] .btn-primary:active,
+html[data-ui-style="pixel"] .btn-secondary:active,
+html[data-ui-style="pixel"] .cs-custom-apply:active,
+html[data-ui-style="pixel"] .mini-chip-btn:active,
+html[data-ui-style="pixel"] .growth-fx-btn:active,
+html[data-ui-style="pixel"] .wl-quiet-add-btn:active,
+html[data-ui-style="pixel"] .wl-quiet-del:active,
+html[data-ui-style="pixel"] .rem-op-btn:active,
+html[data-ui-style="pixel"] .rem-preset-chip:active,
+html[data-ui-style="pixel"] .qa-tier-btn:active,
+html[data-ui-style="pixel"] .sim-chip:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .segmented,
+html[data-ui-style="pixel"] .seg-group {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+  padding: 2px;
+}
+
+html[data-ui-style="pixel"] .seg-btn {
+  border-radius: 3px;
+}
+
+html[data-ui-style="pixel"] .seg-btn.active {
+  border: 1px solid var(--px-ink);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow-strong);
+}
+
+/* ── 全部徽章、标签与胶囊 ── */
+html[data-ui-style="pixel"] .ss-badge,
+html[data-ui-style="pixel"] .plan-badge,
+html[data-ui-style="pixel"] .badge-live,
+html[data-ui-style="pixel"] .model-pill,
+html[data-ui-style="pixel"] .session-project-tag,
+html[data-ui-style="pixel"] .client-tag,
+html[data-ui-style="pixel"] .session-state-pill,
+html[data-ui-style="pixel"] .growth-lv-pill,
+html[data-ui-style="pixel"] .growth-title-pill,
+html[data-ui-style="pixel"] .wl-quiet-tag,
+html[data-ui-style="pixel"] .rem-badge,
+html[data-ui-style="pixel"] .role-pill,
+html[data-ui-style="pixel"] .peak-pill,
+html[data-ui-style="pixel"] .rank-share-pill,
+html[data-ui-style="pixel"] .pet-card-tag {
+  border-radius: 3px;
+  border: 1px solid var(--px-line);
+}
+
+/* ── 像素开关（精致方正拨杆） ── */
+html[data-ui-style="pixel"] .toggle-track {
+  border-radius: 4px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.12);
+}
+
+html[data-ui-style="pixel"] .toggle-thumb {
+  border-radius: 2px;
+  border: 1px solid var(--px-ink);
+  width: 16px;
+  height: 16px;
+  top: 1.5px;
+  left: 1.5px;
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.18);
+}
+
+/* ── 像素滑块（方轨 + 方块旋钮） ── */
+html[data-ui-style="pixel"] input[type="range"]::-webkit-slider-runnable-track {
+  height: 7px;
+  border-radius: 2px;
+  border: 1px solid var(--px-ink);
+}
+
+html[data-ui-style="pixel"] input[type="range"]::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -4.5px;
+  border-radius: 3px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow-strong);
+}
+
+/* ── 像素勾选框 ── */
+html[data-ui-style="pixel"] input[type="checkbox"]:not(.toggle input) {
+  border-radius: 3px;
+  border: 1.5px solid var(--px-ink);
+}
+
+/* ── 全部下拉框、文本/数字输入与日期时间触发框 ── */
+html[data-ui-style="pixel"] .cs-trigger,
+html[data-ui-style="pixel"] .cs-custom-field,
+html[data-ui-style="pixel"] .wl-text-input,
+html[data-ui-style="pixel"] .wl-time-input,
+html[data-ui-style="pixel"] .qa-text-input,
+html[data-ui-style="pixel"] .px-picker-trigger {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .cs-trigger:hover,
+html[data-ui-style="pixel"] .wl-text-input:hover,
+html[data-ui-style="pixel"] .qa-text-input:hover,
+html[data-ui-style="pixel"] .px-picker-trigger:hover {
+  border-color: var(--px-line-hover);
+}
+
+html[data-ui-style="pixel"] .custom-select.open .cs-trigger,
+html[data-ui-style="pixel"] .cs-custom-field:focus-within,
+html[data-ui-style="pixel"] .wl-text-input:focus,
+html[data-ui-style="pixel"] .qa-text-input:focus,
+html[data-ui-style="pixel"] .px-picker-trigger.open {
+  border-color: var(--accent);
+  box-shadow: 2px 2px 0 var(--accent-soft);
+}
+
+html[data-ui-style="pixel"] .cs-dropdown,
+html[data-ui-style="pixel"] .px-picker-pop {
+  border-radius: 6px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 3px 3px 0 var(--px-shadow), 0 10px 26px rgba(18, 26, 52, 0.14);
+}
+
+html[data-ui-style="pixel"] .px-dp-nav,
+html[data-ui-style="pixel"] .px-dp-quick,
+html[data-ui-style="pixel"] .px-tp-qmin {
+  border-radius: 4px;
+  border: 1px solid var(--px-line);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .px-dp-cell,
+html[data-ui-style="pixel"] .px-tp-opt,
+html[data-ui-style="pixel"] .px-tp-readout,
+html[data-ui-style="pixel"] .px-tp-col {
+  border-radius: 4px;
+}
+
+html[data-ui-style="pixel"] .px-dp-cell.selected,
+html[data-ui-style="pixel"] .px-dp-cell.selected:hover,
+html[data-ui-style="pixel"] .px-tp-opt.selected,
+html[data-ui-style="pixel"] .px-tp-opt.selected:hover,
+html[data-ui-style="pixel"] .px-dp-confirm {
+  border: 1px solid var(--px-ink);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow-strong);
+}
+
+html[data-ui-style="pixel"] .cs-option {
+  border-radius: 4px;
+}
+
+html[data-ui-style="pixel"] .cs-option.selected {
+  border: 1px solid var(--accent);
+}
+
+/* ── 颜色色板与自定义取色芯片（全部方正像素色块） ── */
+html[data-ui-style="pixel"] .accent-swatch {
+  border-radius: 4px;
+  border: 1.5px solid var(--px-line-hover);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .accent-swatch.active {
+  border-color: var(--px-ink);
+  box-shadow: 2px 2px 0 var(--px-shadow-strong);
+}
+
+html[data-ui-style="pixel"] .custom-color-chip {
+  border-radius: 4px;
+  border: 1px solid var(--px-line-hover);
+}
+
+html[data-ui-style="pixel"] .custom-color-chip input[type="color"],
+html[data-ui-style="pixel"] .custom-color-chip input[type="color"]::-webkit-color-swatch {
+  border-radius: 3px;
+}
+
+/* ── 进度条与构成条（柔和 1.5px 复古像素血条） ── */
+html[data-ui-style="pixel"] .quota-track,
+html[data-ui-style="pixel"] .comp-bar-track {
+  border-radius: 2px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow);
+}
+
+/* ── 表格与图表提示卡 ── */
+html[data-ui-style="pixel"] .rc-table-wrap,
+html[data-ui-style="pixel"] .rank-table-wrap {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .rc-table tbody tr {
+  border-bottom-style: dashed;
+}
+
+html[data-ui-style="pixel"] .chart-tooltip {
+  border-radius: 5px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 3px 3px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .status-line {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .setup-num {
+  border-radius: 4px;
+  border: 1px solid var(--px-ink);
+  box-shadow: 1.5px 1.5px 0 var(--px-shadow);
+}
+
+html[data-ui-style="pixel"] .rem-empty {
+  border-radius: 5px;
+  border-width: 1px;
+  border-color: var(--px-line);
+}

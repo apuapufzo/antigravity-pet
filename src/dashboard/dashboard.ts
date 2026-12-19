@@ -36,6 +36,7 @@ import type {
   ThemeMode,
   TrendPoint,
   UiConfig,
+  UiStyleMode,
   UsageRankRow,
   UsageStatsSnapshot,
   WellnessQuietRange,
@@ -247,6 +248,8 @@ function applyDashboardAppearance(ui: UiConfig): void {
   const root = document.documentElement;
 
   root.dataset.theme = effective;
+  const uiStyle: UiStyleMode = ui.uiStyle === "pixel" ? "pixel" : "glass";
+  root.dataset.uiStyle = uiStyle;
   const hasCustomOrSkinBg =
     (ui.bgPreset === "custom" && Boolean(ui.customBg?.fileUrl)) ||
     (Boolean(ui.bgPreset) && ui.bgPreset !== "default" && ui.bgPreset !== "custom");
@@ -295,6 +298,9 @@ function applyDashboardAppearance(ui: UiConfig): void {
   byId<HTMLSpanElement>("sidebar-theme-label").textContent = THEME_LABELS[mode];
   document.querySelectorAll<HTMLButtonElement>("#theme-mode-group .theme-mode-card").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.theme === mode);
+  });
+  document.querySelectorAll<HTMLButtonElement>("#ui-style-group .ui-style-card").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.uiStyle === uiStyle);
   });
   byId<HTMLInputElement>("ui-auto-accent").checked = ui.autoAccentFromBg !== false;
   const safePickerHex = /^#[0-9a-f]{6}$/i.test(baseAccent) ? baseAccent : "#5b7cfa";
@@ -3012,6 +3018,7 @@ function bindEvents(): void {
     if (!config) return;
     config.ui = {
       theme: "system",
+      uiStyle: "glass",
       windowOpacity: 1.0,
       panelOpacity: 0.84,
       accentColor: "#5b7cfa",
@@ -3032,6 +3039,16 @@ function bindEvents(): void {
       const mode = btn.dataset.theme as ThemeMode | undefined;
       if (!config || !mode) return;
       config.ui = { ...config.ui, theme: mode };
+      applyDashboardAppearance(config.ui);
+      void persistConfig();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("#ui-style-group .ui-style-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const style = btn.dataset.uiStyle as UiStyleMode | undefined;
+      if (!config || !style) return;
+      config.ui = { ...config.ui, uiStyle: style };
       applyDashboardAppearance(config.ui);
       void persistConfig();
     });
