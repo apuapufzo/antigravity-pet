@@ -583,8 +583,9 @@
                     <div id="wl-mode"></div>
                   </div>
                   <div class="field">
-                    <label>提醒间隔</label>
+                    <label id="wl-interval-label">连续专注阈值</label>
                     <div id="wl-interval"></div>
+                    <p class="hint" id="wl-interval-hint">连续专注满该时长后在任务间隙提醒，离席超 10 分钟自动归零</p>
                   </div>
                 </div>
 
@@ -1289,7 +1290,7 @@
               <div class="card-head-row" style="margin-bottom:10px;">
                 <div class="update-title-inline">
                   <h3 class="section-h3" style="margin:0;">应用版本与更新</h3>
-                  <span class="version-pill" id="ui-app-version">v1.0.2</span>
+                  <span class="version-pill" id="ui-app-version">v1.0.3</span>
                 </div>
                 <button type="button" class="link-btn update-manual-link" id="btn-manual-download-release" title="打开 GitHub Releases 页面手动下载">前往 Releases 手动下载 ↗</button>
               </div>
@@ -1352,7 +1353,7 @@
             <span class="upd-badge-icon" aria-hidden="true">✦</span>
             <div>
               <div class="upd-title" id="upd-title">发现新版本</div>
-              <div class="upd-meta" id="upd-meta">当前 v1.0.2 → 最新版本</div>
+              <div class="upd-meta" id="upd-meta">当前 v1.0.3 → 最新版本</div>
             </div>
           </div>
           <button type="button" class="upd-close-btn" id="upd-btn-close" title="关闭 (Esc)">×</button>

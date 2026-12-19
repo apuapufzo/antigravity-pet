@@ -723,6 +723,23 @@ function renderQuietRangesList(ranges: WellnessQuietRange[]): void {
 }
 
 /**
+ * 根据健康关怀触发模式同步下方时长控件的标题与说明文案，避免「智能连续专注感知」下产生歧义。
+ * @param mode 当前触发模式（focus | interval）
+ * @returns 无返回值
+ */
+function syncWellnessIntervalCopy(mode: WellnessReminderMode): void {
+  const labelEl = byId<HTMLLabelElement>("wl-interval-label");
+  const hintEl = byId<HTMLParagraphElement>("wl-interval-hint");
+  if (mode === "focus") {
+    labelEl.textContent = "连续专注阈值";
+    hintEl.textContent = "连续专注满该时长后在任务间隙提醒，离席超 10 分钟自动归零";
+  } else {
+    labelEl.textContent = "提醒间隔";
+    hintEl.textContent = "未离席或锁屏时，按此固定周期提醒一次";
+  }
+}
+
+/**
  * 将内存 config 同步渲染到所有表单控件与标签值。
  * @returns 无返回值
  */
@@ -750,6 +767,7 @@ function syncFormFromConfig(): void {
     byId<HTMLDivElement>("wl-sub-panel").classList.toggle("disabled", !wl.enabled);
     selWellnessMode.setValue(wl.mode);
     selWellnessInterval.setValue(String(wl.intervalMinutes));
+    syncWellnessIntervalCopy(wl.mode);
     const topicSet = new Set(wl.topics ?? []);
     document.querySelectorAll<HTMLInputElement>(".wl-topic-cb").forEach((cb) => {
       cb.checked = topicSet.has(cb.value as WellnessTopic);
@@ -2012,7 +2030,9 @@ function initCustomSelects(): void {
     ],
     onChange: (val) => {
       if (!config) return;
-      config.wellness.mode = val as WellnessReminderMode;
+      const nextMode = val as WellnessReminderMode;
+      config.wellness.mode = nextMode;
+      syncWellnessIntervalCopy(nextMode);
       void persistConfig();
     },
   });
@@ -2020,17 +2040,17 @@ function initCustomSelects(): void {
   selWellnessInterval = new CustomSelect({
     container: byId("wl-interval"),
     options: [
-      { value: "30", label: "每 30 分钟" },
-      { value: "45", label: "每 45 分钟（推荐）" },
-      { value: "60", label: "每 60 分钟" },
-      { value: "90", label: "每 90 分钟" },
+      { value: "30", label: "30 分钟" },
+      { value: "45", label: "45 分钟（推荐）" },
+      { value: "60", label: "60 分钟" },
+      { value: "90", label: "90 分钟" },
     ],
     customNumber: {
       unit: "分钟",
       min: 5,
       max: 360,
       placeholder: "自定义分钟",
-      formatLabel: (v) => `自定义每 ${v} 分钟`,
+      formatLabel: (v) => `自定义 ${v} 分钟`,
     },
     onChange: (val) => {
       if (!config) return;

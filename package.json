@@ -1,6 +1,6 @@
 {
   "name": "antigravity-pet",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Antigravity 双形态像素桌面宠物（桌面浮宠 + 客户端输入框吉祥物 + 实时状态与配额监控）",
   "license": "MIT",
   "private": true,
