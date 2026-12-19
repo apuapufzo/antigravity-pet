@@ -6,6 +6,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
   AccountProfile,
+  ActiveReminderAlert,
   AppConfig,
   AttentionDecision,
   AvailableModelItem,
@@ -22,6 +23,8 @@ import type {
   PersonaBubblePayload,
   PetLibraryItem,
   PetStatePayload,
+  ReminderRepeat,
+  ScheduledReminder,
   SessionSnapshot,
   StatsWindowKey,
   UsageStatsSnapshot,
@@ -62,6 +65,38 @@ const agyPetAPI = {
   getGrowth: (): Promise<CompanionGrowthSnapshot> => ipcRenderer.invoke("growth:get"),
   previewGrowthEffect: (kind: "levelup" | "title_change"): Promise<void> =>
     ipcRenderer.invoke("growth:preview-effect", kind),
+  previewWellnessReminder: (): Promise<{
+    scene: "water" | "stretch" | "eyes" | "restroom" | "battery" | "thermal" | "alarm";
+    text: string;
+    shortText: string;
+  }> => ipcRenderer.invoke("wellness:preview"),
+  acknowledgeWellness: (): Promise<void> => ipcRenderer.invoke("wellness:ack"),
+  listReminders: (): Promise<ScheduledReminder[]> => ipcRenderer.invoke("reminders:list"),
+  addReminder: (input: {
+    title: string;
+    note?: string;
+    triggerAt: number;
+    repeat?: ReminderRepeat;
+  }): Promise<ScheduledReminder[]> => ipcRenderer.invoke("reminders:add", input),
+  updateReminder: (
+    id: string,
+    patch: Partial<
+      Pick<ScheduledReminder, "title" | "note" | "triggerAt" | "repeat" | "enabled" | "completed">
+    >,
+  ): Promise<ScheduledReminder[]> => ipcRenderer.invoke("reminders:update", { id, patch }),
+  deleteReminder: (id: string): Promise<ScheduledReminder[]> =>
+    ipcRenderer.invoke("reminders:delete", id),
+  clearCompletedReminders: (): Promise<ScheduledReminder[]> =>
+    ipcRenderer.invoke("reminders:clear-completed"),
+  getActiveReminderAlerts: (): Promise<ActiveReminderAlert[]> =>
+    ipcRenderer.invoke("reminders:alerts-get"),
+  dismissReminderAlert: (alertId: string): Promise<void> =>
+    ipcRenderer.invoke("reminders:alert-dismiss", alertId),
+  snoozeReminderAlert: (alertId: string, minutes = 5): Promise<void> =>
+    ipcRenderer.invoke("reminders:alert-snooze", { alertId, minutes }),
+  previewReminderAlert: (): Promise<void> => ipcRenderer.invoke("reminders:alert-preview"),
+  resizeReminderWindow: (height: number): Promise<void> =>
+    ipcRenderer.invoke("reminders:resize", height),
   getRecentCalls: (limit?: number): Promise<CallHistoryEntry[]> =>
     ipcRenderer.invoke("calls:recent", limit),
   refreshRecentCalls: (): Promise<CallHistoryEntry[]> => ipcRenderer.invoke("calls:refresh"),
@@ -139,6 +174,10 @@ const agyPetAPI = {
   onCallsUpdate: (cb: (calls: CallHistoryEntry[]) => void) => subscribe("calls:updated", cb),
   onAttentionUpdate: (cb: (payload: PendingAttentionPayload | null) => void) =>
     subscribe("attention:updated", cb),
+  onRemindersUpdate: (cb: (items: ScheduledReminder[]) => void) =>
+    subscribe("reminders:updated", cb),
+  onReminderAlertsUpdate: (cb: (alerts: ActiveReminderAlert[]) => void) =>
+    subscribe("reminders:alerts-updated", cb),
   onSwitchTab: (cb: (tab: string) => void) => subscribe("main:switch-tab", cb),
 };
 

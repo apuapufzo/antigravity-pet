@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>定时提醒</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      button:focus { outline: none; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+        overflow: hidden;
+      }
+      .card {
+        width: calc(100% - 10px);
+        margin: 5px;
+        padding: 14px 15px;
+        background: linear-gradient(165deg, rgba(254, 254, 255, 0.97), rgba(246, 249, 255, 0.96));
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 2px solid #1a1a1a;
+        border-radius: 12px;
+        box-shadow: 4px 4px 0 rgba(245, 158, 11, 0.36);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        color: #1c1f2e;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .head-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .alarm-icon {
+        width: 16px;
+        height: 16px;
+        color: #d97706;
+        flex-shrink: 0;
+        animation: ring-wiggle 0.45s ease-in-out 3;
+      }
+      @keyframes ring-wiggle {
+        0%, 100% { transform: rotate(0deg); }
+        25% { transform: rotate(-14deg); }
+        75% { transform: rotate(14deg); }
+      }
+      .badge {
+        font-size: 12px;
+        font-weight: 800;
+        color: #b45309;
+        white-space: nowrap;
+      }
+      .pill {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+        white-space: nowrap;
+      }
+      .pill.preview {
+        background: rgba(91, 124, 250, 0.14);
+        color: #3b5bdb;
+      }
+      .pill.missed {
+        background: rgba(239, 68, 68, 0.12);
+        color: #dc2626;
+      }
+      .head-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .time-chip {
+        font-family: "SF Mono", Menlo, monospace;
+        font-size: 11px;
+        font-weight: 700;
+        color: #5c6378;
+      }
+      .close-btn {
+        width: 22px;
+        height: 22px;
+        border: 1px solid rgba(28, 31, 46, 0.12);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.72);
+        color: #646b7d;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .close-btn:hover {
+        background: rgba(28, 31, 46, 0.08);
+        color: #1c1f2e;
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .title {
+        font-size: 14.5px;
+        font-weight: 750;
+        line-height: 1.4;
+        color: #151828;
+        word-break: break-word;
+      }
+      .note {
+        font-size: 12px;
+        line-height: 1.48;
+        color: #52596e;
+        background: rgba(91, 124, 250, 0.06);
+        border: 1px solid rgba(91, 124, 250, 0.14);
+        border-radius: 8px;
+        padding: 6px 9px;
+        word-break: break-word;
+      }
+      .note:empty { display: none; }
+      .meta-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        color: #646b7d;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        padding-top: 2px;
+      }
+      .btn {
+        height: 30px;
+        padding: 0 13px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 650;
+        cursor: pointer;
+        transition: transform 0.1s ease, background 0.14s ease, box-shadow 0.14s ease;
+      }
+      .btn:active { transform: translateY(1px); }
+      .btn-snooze {
+        background: rgba(255, 255, 255, 0.88);
+        border: 1.5px solid rgba(28, 31, 46, 0.22);
+        color: #2b3248;
+      }
+      .btn-snooze:hover {
+        background: rgba(245, 158, 11, 0.12);
+        border-color: rgba(217, 119, 6, 0.45);
+        color: #92400e;
+      }
+      .btn-ack {
+        background: #3b5bdb;
+        border: 1.5px solid #1a1a1a;
+        color: #ffffff;
+        box-shadow: 2px 2px 0 rgba(26, 26, 26, 0.85);
+      }
+      .btn-ack:hover {
+        background: #2f4cc7;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .card {
+          background: linear-gradient(165deg, rgba(28, 33, 48, 0.97), rgba(20, 24, 36, 0.96));
+          border-color: rgba(255, 255, 255, 0.22);
+          box-shadow: 4px 4px 0 rgba(245, 158, 11, 0.26);
+          color: #eef2ff;
+        }
+        .badge { color: #fbbf24; }
+        .alarm-icon { color: #fbbf24; }
+        .pill { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+        .pill.preview { background: rgba(120, 148, 255, 0.22); color: #a5b8ff; }
+        .pill.missed { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
+        .time-chip, .meta-row { color: #9ca5be; }
+        .close-btn {
+          background: rgba(255, 255, 255, 0.08);
+          border-color: rgba(255, 255, 255, 0.14);
+          color: #aeb7cf;
+        }
+        .close-btn:hover { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
+        .title { color: #f4f6ff; }
+        .note {
+          color: #cfd6eb;
+          background: rgba(120, 148, 255, 0.1);
+          border-color: rgba(120, 148, 255, 0.2);
+        }
+        .btn-snooze {
+          background: rgba(255, 255, 255, 0.08);
+          border-color: rgba(255, 255, 255, 0.2);
+          color: #e4e8f7;
+        }
+        .btn-snooze:hover {
+          background: rgba(251, 191, 36, 0.18);
+          border-color: rgba(251, 191, 36, 0.45);
+          color: #fde68a;
+        }
+        .btn-ack {
+          background: #5b7cfa;
+          border-color: rgba(255, 255, 255, 0.35);
+          box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="rem-card" class="card">
+      <div class="head">
+        <div class="head-left">
+          <svg class="alarm-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M2 1h3v2H2V1zm9 0h3v2h-3V1zM4 3h8v1h1v1h1v7h-1v1h-1v1H4v-1H3v-1H2V5h1V4h1V3zm0 2v7h8V5H4zm3 1h2v3h2v1H7V6zM3 14h2v1H3v-1zm8 0h2v1h-2v-1z"/>
+          </svg>
+          <span class="badge">定时提醒</span>
+          <span id="rem-count-pill" class="pill" hidden></span>
+          <span id="rem-tag-pill" class="pill" hidden></span>
+        </div>
+        <div class="head-right">
+          <span id="rem-time" class="time-chip">--:--</span>
+          <button id="btn-close" class="close-btn" title="关闭并标记知道了">×</button>
+        </div>
+      </div>
+
+      <div class="body">
+        <div id="rem-title" class="title"></div>
+        <div id="rem-note" class="note"></div>
+        <div class="meta-row">
+          <span id="rem-repeat">仅一次</span>
+          <span id="rem-sub">桌宠提醒 · 不自动消失</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="btn-snooze" class="btn btn-snooze" type="button">5 分钟后</button>
+        <button id="btn-ack" class="btn btn-ack" type="button">知道了</button>
+      </div>
+    </div>
+    <script type="module" src="/src/reminder/reminder-window.ts"></script>
+  </body>
+</html>

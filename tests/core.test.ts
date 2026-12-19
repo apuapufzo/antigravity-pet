@@ -36,6 +36,15 @@ import {
 } from "../electron/stats-store";
 import { parseAgyModelsOutput } from "../electron/task-dispatcher";
 import { groupAvailableModels } from "../src/dispatch/dispatch-window";
+import { createDefaultConfig, mergeConfig } from "../electron/config";
+import { computeNextTriggerAt, MAX_CATCHUP_DELAY_MS, ReminderStore } from "../electron/reminders";
+import {
+  isWithinAnyQuietRange,
+  isWithinQuietHours,
+  NATURAL_BREAK_MS,
+  pickWellnessMessage,
+  WellnessScheduler,
+} from "../electron/wellness";
 import {
   computeAnchorOffsetFromScreen,
   computeMascotPosition,
@@ -579,5 +588,248 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     });
     expect(starterSnap.titleKey).toBe("starter");
     expect(starterSnap.title).toBe("初遇搭档");
+  });
+
+  it("健康关怀调度器应支持多行免打扰、全系统活跃度感知、低电量/发热跃迁与4场景轮换", () => {
+    // 1. 跨午夜与多组免打扰时段判定（夜间 + 午休）
+    const ranges = [
+      { start: "22:00", end: "08:30" },
+      { start: "12:00", end: "14:00" },
+    ];
+    expect(isWithinQuietHours(new Date(2026, 11, 18, 23, 15), "22:00", "08:30")).toBe(true);
+    expect(isWithinAnyQuietRange(new Date(2026, 11, 18, 7, 45), ranges)).toBe(true);
+    expect(isWithinAnyQuietRange(new Date(2026, 11, 18, 12, 30), ranges)).toBe(true);
+    expect(isWithinAnyQuietRange(new Date(2026, 11, 18, 10, 15), ranges)).toBe(false);
+    expect(isWithinAnyQuietRange(new Date(2026, 11, 18, 14, 5), ranges)).toBe(false);
+
+    // 旧版单时段配置自动迁移为 quietRanges 数组
+    const migrated = mergeConfig(createDefaultConfig(), {
+      wellness: {
+        ...createDefaultConfig().wellness,
+        quietRanges: undefined as unknown as Array<{ start: string; end: string }>,
+        quietStart: "21:30",
+        quietEnd: "07:30",
+      },
+    });
+    expect(migrated.wellness.quietRanges).toEqual([{ start: "21:30", end: "07:30" }]);
+
+    const cfg = {
+      enabled: true,
+      mode: "focus" as const,
+      intervalMinutes: 45,
+      topics: ["water", "stretch", "eyes", "restroom"] as Array<
+        "water" | "stretch" | "eyes" | "restroom"
+      >,
+      systemIdleTracking: true,
+      lowBatteryAlertEnabled: true,
+      thermalAlertEnabled: true,
+      quietHoursEnabled: true,
+      quietRanges: ranges,
+      customMessages: "",
+    };
+
+    // 2. 全系统盯屏感知：即使无 Antigravity Hook，仅靠 systemIdleSeconds < 120 也能持续累计并在 46 分钟触发
+    const t0 = new Date(2026, 11, 18, 9, 0).getTime();
+    const scheduler = new WellnessScheduler(t0);
+    for (let m = 0; m <= 40; m += 8) {
+      expect(
+        scheduler.evaluate(cfg, {
+          nowMs: t0 + m * 60_000,
+          isBusy: false,
+          isSleeping: true,
+          signals: { systemIdleSeconds: 15 },
+        }),
+      ).toBeNull();
+    }
+    // 到达 46 分钟但宿主仍繁忙 -> 顺延不打扰
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: t0 + 46 * 60_000,
+        isBusy: true,
+        isSleeping: false,
+        signals: { systemIdleSeconds: 10 },
+      }),
+    ).toBeNull();
+    // 任务结束间隙 -> 触发第 1 场景（water）
+    const fired = scheduler.evaluate(cfg, {
+      nowMs: t0 + 46 * 60_000 + 2000,
+      isBusy: false,
+      isSleeping: false,
+      signals: { systemIdleSeconds: 10 },
+    });
+    expect(fired).not.toBeNull();
+    expect(fired!.scene).toBe("water");
+    expect(fired!.text).toContain("46 分钟");
+
+    // 3. 系统闲置超 10 分钟后自动清零连续专注
+    const t1 = new Date(2026, 11, 18, 14, 10).getTime();
+    scheduler.recordActivity(t1);
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: t1 + NATURAL_BREAK_MS + 1000,
+        isBusy: false,
+        isSleeping: false,
+        signals: { systemIdleSeconds: 610 },
+      }),
+    ).toBeNull();
+
+    // 4. 午休免打扰时段（12:30）与夜间免打扰时段（23:00）静默不触发
+    const tNoon = new Date(2026, 11, 18, 12, 30).getTime();
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: tNoon,
+        isBusy: false,
+        isSleeping: false,
+        signals: { onBattery: true, batteryPercent: 15 },
+      }),
+    ).toBeNull();
+
+    // 5. 未插电低电量 <= 20% 跃迁提醒一次，不反复刷屏；插电复位后可再次提醒
+    const tBatt = new Date(2026, 11, 18, 15, 0).getTime();
+    const battMsg = scheduler.evaluate(cfg, {
+      nowMs: tBatt,
+      isBusy: false,
+      isSleeping: false,
+      signals: { onBattery: true, batteryPercent: 18 },
+    });
+    expect(battMsg?.scene).toBe("battery");
+    expect(battMsg?.text).toContain("18%");
+    // 5 分钟后电量仍为 16% 不重复提醒
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: tBatt + 5 * 60_000,
+        isBusy: false,
+        isSleeping: false,
+        signals: { onBattery: true, batteryPercent: 16 },
+      }),
+    ).toBeNull();
+    // 插电后再拔电跌破 20% 允许再次提醒
+    scheduler.onPowerAC();
+    const battMsg2 = scheduler.evaluate(cfg, {
+      nowMs: tBatt + 10 * 60_000,
+      isBusy: false,
+      isSleeping: false,
+      signals: { onBattery: true, batteryPercent: 19 },
+    });
+    expect(battMsg2?.scene).toBe("battery");
+
+    // 6. 设备过热提醒（serious 状态触发一次并受开关控制）
+    const thermalMsg = scheduler.evaluate(cfg, {
+      nowMs: tBatt + 15 * 60_000,
+      isBusy: false,
+      isSleeping: false,
+      signals: { thermalState: "serious" },
+    });
+    expect(thermalMsg?.scene).toBe("thermal");
+
+    // 7. 合盖/锁屏期间后台任务回调不得误解除暂停；掀盖未解锁态（screenLocked）不得消费低电量提醒
+    const tLock = new Date(2026, 11, 18, 16, 0).getTime();
+    scheduler.onPowerAC();
+    scheduler.onSystemAway();
+    scheduler.recordActivity(tLock + 60_000);
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: tLock + 50 * 60_000,
+        isBusy: false,
+        isSleeping: false,
+        signals: { onBattery: true, batteryPercent: 15 },
+      }),
+    ).toBeNull();
+    // 唤醒但仍处于锁屏界面 -> 拦截且不消耗低电量一次性标记
+    scheduler.onSystemBack(tLock + 51 * 60_000);
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: tLock + 51 * 60_000,
+        isBusy: false,
+        isSleeping: false,
+        signals: { screenLocked: true, onBattery: true, batteryPercent: 15 },
+      }),
+    ).toBeNull();
+    // 真正解锁后低电量提醒正常送达
+    expect(
+      scheduler.evaluate(cfg, {
+        nowMs: tLock + 52 * 60_000,
+        isBusy: false,
+        isSleeping: false,
+        signals: { screenLocked: false, onBattery: true, batteryPercent: 15 },
+      })?.scene,
+    ).toBe("battery");
+
+    // 8. 自定义多句文案与 4 场景轮换
+    const customCfg = { ...cfg, customMessages: "喝一口热水 | 站起来活动肩颈" };
+    const m0 = pickWellnessMessage(customCfg, 45, 0);
+    const m1 = pickWellnessMessage(customCfg, 45, 1);
+    const m2 = pickWellnessMessage(cfg, 45, 2);
+    const m3 = pickWellnessMessage(cfg, 45, 3);
+    expect(m0).toMatchObject({ scene: "water", text: "喝一口热水" });
+    expect(m1).toMatchObject({ scene: "stretch", text: "站起来活动肩颈" });
+    expect(m2.scene).toBe("eyes");
+    expect(m3.scene).toBe("restroom");
+  });
+
+  it("定时事件提醒引擎应支持本地持久化、工作日重复、5分钟暂缓不漂移与合盖30分钟内补提", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-rem-"));
+    const remPath = path.join(tmpDir, "reminders.json");
+    const store = new ReminderStore(remPath);
+
+    // 1. 工作日重复跨周末推进：2026-12-18 是周五 -> 下一次工作日应跳到周一 2026-12-21 09:30
+    const friMorning = new Date(2026, 11, 18, 9, 30, 0).getTime();
+    const nextWorkday = computeNextTriggerAt(friMorning, "weekdays", friMorning + 1000);
+    expect(nextWorkday).not.toBeNull();
+    const nextDate = new Date(nextWorkday!);
+    expect(nextDate.getDay()).toBe(1);
+    expect(nextDate.getHours()).toBe(9);
+    expect(nextDate.getMinutes()).toBe(30);
+
+    // 2. 新建单次提醒 + 锁屏态不触发 + 解锁后在 30 分钟内柔和补提
+    const dueTime = new Date(2026, 11, 18, 15, 30, 0).getTime();
+    const added = store.add({
+      title: "产品周会",
+      note: "带上演示页",
+      triggerAt: dueTime,
+      repeat: "none",
+    });
+    // 锁屏状态下超过计划时间 10 分钟也不触发
+    expect(store.pollDue(dueTime + 10 * 60_000, true)).toHaveLength(0);
+    // 解锁后补提，带有 missedMinutes = 10
+    const caughtUp = store.pollDue(dueTime + 10 * 60_000, false);
+    expect(caughtUp).toHaveLength(1);
+    expect(caughtUp[0].title).toBe("产品周会");
+    expect(caughtUp[0].missedMinutes).toBe(10);
+
+    // 3. 点击「5 分钟后」暂缓重复事件：5 分钟后补响且不偏移次日原定时点
+    const dailyTime = new Date(2026, 11, 18, 18, 0, 0).getTime();
+    const daily = store.add({
+      title: "写日报",
+      triggerAt: dailyTime,
+      repeat: "daily",
+    });
+    const firstFire = store.pollDue(dailyTime + 1000, false);
+    expect(firstFire).toHaveLength(1);
+    // 原计划已推进至次日 18:00
+    const afterFire = store.list().find((r) => r.id === daily.id)!;
+    expect(new Date(afterFire.triggerAt).getDate()).toBe(19);
+    expect(new Date(afterFire.triggerAt).getHours()).toBe(18);
+    // 暂缓 5 分钟
+    expect(store.snooze(daily.id, 5, dailyTime + 2000)).toBe(true);
+    expect(store.pollDue(dailyTime + 4 * 60_000, false)).toHaveLength(0);
+    const snoozeFire = store.pollDue(dailyTime + 5 * 60_000 + 3000, false);
+    expect(snoozeFire).toHaveLength(1);
+    expect(snoozeFire[0].title).toBe("写日报");
+    // 暂缓响完后次日 18:00 计划丝毫未偏移
+    const afterSnooze = store.list().find((r) => r.id === daily.id)!;
+    expect(new Date(afterSnooze.triggerAt).getDate()).toBe(19);
+    expect(new Date(afterSnooze.triggerAt).getHours()).toBe(18);
+
+    // 4. 超过 30 分钟的过期单次提醒自动归档不轰炸
+    const oldTime = new Date(2026, 11, 18, 10, 0, 0).getTime();
+    store.add({ title: "过期任务", triggerAt: oldTime, repeat: "none" });
+    expect(store.pollDue(oldTime + MAX_CATCHUP_DELAY_MS + 60_000, false)).toHaveLength(0);
+
+    // 5. 重启重新从磁盘加载应保留事件数据
+    const reloaded = new ReminderStore(remPath);
+    expect(reloaded.list().some((r) => r.id === added.id)).toBe(true);
+    expect(reloaded.list().some((r) => r.id === daily.id)).toBe(true);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });

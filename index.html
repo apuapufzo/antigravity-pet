@@ -83,6 +83,16 @@
             </span>
             <span class="nav-label">活跃会话</span>
           </button>
+          <button class="nav-item" data-tab="reminders">
+            <span class="nav-icon" aria-hidden="true">
+              <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <path fill="currentColor" d="M2 1h3v2H2zM11 1h3v2h-3zM4 3h8v1h1v1h1v7h-1v1h-1v1H4v-1H3v-1H2V5h1V4h1V3zM3 14h2v1H3zM11 14h2v1h-2z"/>
+                <rect x="4" y="5" width="8" height="7" fill="var(--icon-eye, #fff)" opacity="0.9"/>
+                <path fill="currentColor" d="M7 6h2v3h2v1H7V6z"/>
+              </svg>
+            </span>
+            <span class="nav-label">提醒与关怀</span>
+          </button>
           <button class="nav-item" data-tab="setup">
             <span class="nav-icon" aria-hidden="true">
               <svg class="px-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
@@ -460,6 +470,160 @@
                 <div class="growth-sub" id="pm-growth-sub">基于本机历史对话统计 · 剔除缓存膨胀</div>
               </div>
               <p class="hint" style="margin-top:8px;">提示：打开 Antigravity 窗口后，直接用鼠标拖拽屏幕上的输入框吉祥物即可微调并自动记住当前宿主客户端的相对偏移。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2.5 提醒与关怀（定时事件浮窗提醒 + 健康关怀与久坐提醒） -->
+        <section id="tab-reminders" class="tab-pane">
+          <div class="page-header">
+            <div>
+              <h2>提醒与关怀</h2>
+              <p class="page-subtitle">准点日程事件浮窗提醒与专注作息关怀，全部数据本地存储，零敏感系统权限</p>
+            </div>
+            <div class="rem-header-actions">
+              <label class="ap-chip" title="定时事件到点时播放柔和的系统 Glass 提示音">
+                <input type="checkbox" id="rem-sound-enabled" />
+                <span>柔和提示音</span>
+              </label>
+              <button type="button" id="btn-rem-preview" class="btn-secondary">试看定时浮窗</button>
+            </div>
+          </div>
+
+          <div class="reminders-grid">
+            <!-- 左栏：定时事件提醒 -->
+            <div class="glass-card form-card rem-col-card">
+              <div class="card-head">
+                <div>
+                  <h3>定时事件提醒</h3>
+                  <p class="hint">到点准时在桌宠上方弹出常驻浮窗与像素小闹钟，不受任务繁忙或免打扰延迟</p>
+                </div>
+              </div>
+
+              <div class="rem-editor-box" id="rem-editor-box">
+                <div class="field">
+                  <input
+                    type="text"
+                    id="rem-input-title"
+                    class="wl-text-input"
+                    placeholder="要提醒什么？如：15:30 开周会 / 下楼拿快递"
+                  />
+                </div>
+
+                <div class="rem-preset-row">
+                  <span class="rem-preset-label">快捷设定</span>
+                  <button type="button" class="rem-preset-chip" data-preset="15m">+15 分钟</button>
+                  <button type="button" class="rem-preset-chip" data-preset="30m">+30 分钟</button>
+                  <button type="button" class="rem-preset-chip" data-preset="60m">+1 小时</button>
+                  <button type="button" class="rem-preset-chip" data-preset="tomorrow">明天 09:30</button>
+                </div>
+
+                <div class="rem-datetime-row">
+                  <div id="rem-input-date" class="rem-date-input"></div>
+                  <div id="rem-input-time" class="rem-time-input"></div>
+                  <div id="rem-input-repeat" class="rem-repeat-select"></div>
+                </div>
+
+                <div class="rem-note-row">
+                  <input
+                    type="text"
+                    id="rem-input-note"
+                    class="wl-text-input"
+                    placeholder="补充备注（可选，会在到点浮窗内一并展示）"
+                  />
+                </div>
+
+                <div class="rem-editor-footer">
+                  <span id="rem-form-error" class="rem-form-error"></span>
+                  <div class="rem-editor-btns">
+                    <button type="button" id="btn-rem-cancel-edit" class="btn-secondary btn-sm" hidden>取消编辑</button>
+                    <button type="button" id="btn-rem-save" class="btn-primary btn-sm">+ 添加提醒</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="rem-list-toolbar">
+                <div class="segmented" id="rem-filter-bar">
+                  <button type="button" class="seg-btn active" data-filter="upcoming">
+                    待提醒 <span id="rem-count-upcoming">0</span>
+                  </button>
+                  <button type="button" class="seg-btn" data-filter="history">
+                    已完成 / 过期 <span id="rem-count-history">0</span>
+                  </button>
+                </div>
+                <button type="button" id="btn-rem-clear-history" class="link-btn" hidden>清理历史</button>
+              </div>
+
+              <div id="rem-list" class="rem-list"></div>
+            </div>
+
+            <!-- 右栏：健康关怀与久坐提醒 -->
+            <div class="glass-card form-card rem-col-card">
+              <div class="field-row">
+                <div>
+                  <label>开启健康关怀提醒</label>
+                  <p class="hint">专注久了在任务间隙提醒喝水/起身/护眼；气泡可轻点回应，不点也会自动淡出</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="wl-enabled" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div id="wl-sub-panel" class="wellness-sub-panel">
+                <div class="field-grid-2">
+                  <div class="field">
+                    <label>触发模式</label>
+                    <div id="wl-mode"></div>
+                  </div>
+                  <div class="field">
+                    <label>提醒间隔</label>
+                    <div id="wl-interval"></div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <div class="field-header">
+                    <label>关怀主题轮换</label>
+                    <button type="button" id="btn-wl-preview" class="link-btn">试看提醒效果</button>
+                  </div>
+                  <div class="approval-tools-row">
+                    <label class="ap-chip"><input type="checkbox" class="wl-topic-cb" value="water" /><span>喝水</span></label>
+                    <label class="ap-chip"><input type="checkbox" class="wl-topic-cb" value="stretch" /><span>起身活动</span></label>
+                    <label class="ap-chip"><input type="checkbox" class="wl-topic-cb" value="eyes" /><span>远眺护眼</span></label>
+                    <label class="ap-chip"><input type="checkbox" class="wl-topic-cb" value="restroom" /><span>去趟洗手间</span></label>
+                  </div>
+                  <p class="hint">不同主题配有专属动作编排与像素小道具特效，连续点击「试看提醒效果」可依次预览</p>
+                </div>
+
+                <div class="field">
+                  <label>系统智能感知（零敏感权限 · 共享防打扰冷却）</label>
+                  <div class="approval-tools-row">
+                    <label class="ap-chip"><input type="checkbox" id="wl-sys-idle" /><span>全系统盯屏感知</span></label>
+                    <label class="ap-chip"><input type="checkbox" id="wl-low-batt" /><span>低电量提醒（≤20%）</span></label>
+                    <label class="ap-chip"><input type="checkbox" id="wl-thermal" /><span>设备发热提醒</span></label>
+                  </div>
+                  <p class="hint">跨应用统计真实连续盯屏时长（离席超 10 分钟自动复位），并在未插电低电量或过热时温和提醒一次</p>
+                </div>
+
+                <div class="field-row">
+                  <div>
+                    <label>自定义免打扰时段</label>
+                    <p class="hint">支持添加多组时段（如夜间睡眠 + 午休），兼容跨午夜，命中任意一条即静默</p>
+                  </div>
+                  <label class="toggle"><input type="checkbox" id="wl-quiet-enabled" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+                </div>
+
+                <div id="wl-quiet-box" class="wellness-quiet-box">
+                  <div id="wl-quiet-list" class="wellness-quiet-list"></div>
+                  <div class="wellness-quiet-actions">
+                    <button type="button" id="btn-wl-add-quiet" class="wl-quiet-add-btn">+ 添加免打扰时段</button>
+                    <span class="hint" id="wl-quiet-count-hint">最多支持 6 组时段</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label>自定义提醒文案（可选）</label>
+                  <input type="text" id="wl-custom-msg" class="wl-text-input" placeholder="留空则按所选主题温和轮换；多句可用 | 分隔" />
+                </div>
+              </div>
             </div>
           </div>
         </section>

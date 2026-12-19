@@ -13,6 +13,7 @@
 import { app, BrowserWindow, screen } from "electron";
 import path from "node:path";
 import type {
+  ActiveReminderAlert,
   AppConfig,
   CallHistoryEntry,
   CompanionGrowthSnapshot,
@@ -22,6 +23,7 @@ import type {
   PersonaBubblePayload,
   PetLibraryItem,
   PetStatePayload,
+  ScheduledReminder,
   SessionSnapshot,
   TrackerSnapshot,
 } from "../src/shared/protocol";
@@ -45,6 +47,7 @@ export class WindowManager {
   private hoverCardWin: BrowserWindow | null = null;
   private dispatchWin: BrowserWindow | null = null;
   private requestWin: BrowserWindow | null = null;
+  private reminderWin: BrowserWindow | null = null;
 
   private isQuitting = false;
   private hoverCardHeight = 292;
@@ -56,6 +59,7 @@ export class WindowManager {
   private dispatchReturnBundleId = "";
   private dispatchOpenedAt = 0;
   private requestWinHeight = 230;
+  private reminderWinHeight = 168;
 
   /**
    * 构造窗口管理器。
@@ -394,11 +398,18 @@ export class WindowManager {
       this.promptMascotWin.setPosition(targetPos.x, targetPos.y, false);
     }
 
-    // 当宿主窗口处于前台，或用户开启强制置顶，或悬停在吉祥物本身上时保持显示
+    // 当宿主窗口处于前台、开启强制置顶，或刚点击/拖拽吉祥物使本应用临时置前（且未切到主界面）时保持显示
+    const frontBid = trackerSnap?.frontmostBundleId ?? "";
+    const isOwnFloatingFrontmost =
+      (frontBid === "" ||
+        frontBid === "com.antigravity.pet" ||
+        frontBid === "com.github.Electron") &&
+      !this.isMainWindowFocused();
     const selfFocused =
-      trackerSnap?.frontmostBundleId === "" ||
+      this.isDraggingMascot ||
       this.promptMascotWin.isFocused() ||
-      (this.hoverCardWin?.isVisible() && this.activeHoverKind === "mascot");
+      (this.hoverCardWin?.isVisible() && this.activeHoverKind === "mascot") ||
+      (isOwnFloatingFrontmost && this.promptMascotWin.isVisible());
     const shouldShow = host.visible && (host.frontmost || cfg.forceAlwaysOnTop || selfFocused);
 
     if (shouldShow) {
@@ -633,6 +644,23 @@ export class WindowManager {
   }
 
   /**
+   * 获取当前指标浮卡归属的宠物来源（desktop / mascot）。
+   * @returns 当前激活浮卡的来源类型
+   */
+  getActiveHoverKind(): "desktop" | "mascot" {
+    return this.activeHoverKind;
+  }
+
+  /**
+   * 判断指定窗口是否为指标浮卡窗口。
+   * @param win 目标 BrowserWindow
+   * @returns 是否为 hoverCardWin
+   */
+  isHoverCardWindow(win: BrowserWindow | null): boolean {
+    return Boolean(win && this.hoverCardWin && win.id === this.hoverCardWin.id);
+  }
+
+  /**
    * 隐藏悬停指标浮卡。
    * @returns 无返回值
    */
@@ -663,6 +691,7 @@ export class WindowManager {
       this.hoverCardWin,
       this.dispatchWin,
       this.requestWin,
+      this.reminderWin,
     ];
     for (const win of floatingWins) {
       if (!win || win.isDestroyed() || !win.isVisible()) continue;
@@ -902,6 +931,112 @@ export class WindowManager {
   }
 
   /**
+   * 按定时提醒卡片实际高度动态调整浮窗尺寸并贴合在桌宠正上方。
+   * @param height 目标高度（px）
+   * @returns 无返回值
+   */
+  resizeReminderWindow(height: number): void {
+    const clamped = Math.max(136, Math.min(320, Math.ceil(height)));
+    this.reminderWinHeight = clamped;
+    if (!this.reminderWin || this.reminderWin.isDestroyed()) return;
+    const bounds = this.computeFloatingAlertBounds(348, clamped);
+    this.reminderWin.setBounds(bounds, false);
+  }
+
+  /**
+   * 计算贴合在桌面宠物正上方的通知卡片坐标（若桌宠隐藏则自动落在屏幕右上角安全区）。
+   * @param winW 卡片宽度
+   * @param winH 卡片高度
+   * @returns 屏幕坐标与尺寸
+   */
+  private computeFloatingAlertBounds(winW: number, winH: number): Electron.Rectangle {
+    const petBounds =
+      this.desktopPetWin && !this.desktopPetWin.isDestroyed() && this.desktopPetWin.isVisible()
+        ? this.desktopPetWin.getBounds()
+        : null;
+    const display = petBounds
+      ? screen.getDisplayNearestPoint({ x: petBounds.x, y: petBounds.y })
+      : screen.getPrimaryDisplay();
+    const wa = display.workArea;
+
+    let x = Math.round(wa.x + wa.width - winW - 20);
+    let y = Math.round(wa.y + 20);
+    if (petBounds) {
+      x = Math.max(wa.x + 12, Math.min(petBounds.x - 32, wa.x + wa.width - winW - 12));
+      y = petBounds.y - winH - 12;
+      if (y < wa.y + 12) {
+        y = Math.min(wa.y + wa.height - winH - 12, petBounds.y + petBounds.height + 10);
+      }
+    }
+    return { x: Math.round(x), y: Math.round(y), width: winW, height: winH };
+  }
+
+  /**
+   * 显示或隐藏「定时事件到点」专属浮窗（常驻直至用户点选「知道了」或「5 分钟后」）。
+   * @param alerts 当前活跃待确认提醒列表，为空时自动隐藏窗口
+   * @returns 无返回值
+   */
+  syncReminderWindow(alerts: ActiveReminderAlert[]): void {
+    if (!alerts || alerts.length === 0) {
+      if (this.reminderWin && !this.reminderWin.isDestroyed()) {
+        this.reminderWin.hide();
+      }
+      return;
+    }
+
+    const bounds = this.computeFloatingAlertBounds(348, this.reminderWinHeight);
+    if (!this.reminderWin || this.reminderWin.isDestroyed()) {
+      const win = new BrowserWindow({
+        width: bounds.width,
+        height: bounds.height,
+        x: bounds.x,
+        y: bounds.y,
+        type: process.platform === "darwin" ? "panel" : undefined,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        skipTaskbar: true,
+        focusable: true,
+        show: false,
+        webPreferences: {
+          preload: this.opts.preloadPath,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webSecurity: false,
+        },
+      });
+      this.reminderWin = win;
+      win.on("closed", () => {
+        this.reminderWin = null;
+      });
+      win.once("ready-to-show", () => {
+        win.setAlwaysOnTop(true, "screen-saver", 4);
+        if (process.platform === "darwin") {
+          win.setVisibleOnAllWorkspaces(true, {
+            visibleOnFullScreen: true,
+            skipTransformProcessType: true,
+          });
+        }
+        win.showInactive();
+      });
+      this.loadPage(win, "reminder.html");
+    } else {
+      this.reminderWin.setBounds(bounds, false);
+      this.reminderWin.webContents.send("reminders:alerts-updated", alerts);
+      this.reminderWin.setAlwaysOnTop(true, "screen-saver", 4);
+      if (process.platform === "darwin") {
+        this.reminderWin.setVisibleOnAllWorkspaces(true, {
+          visibleOnFullScreen: true,
+          skipTransformProcessType: true,
+        });
+      }
+      if (!this.reminderWin.isVisible()) {
+        this.reminderWin.showInactive();
+      }
+    }
+  }
+
+  /**
    * 向全部已存活渲染窗口广播状态、配置、指标或会话更新。
    * @param channel IPC 事件通道名
    * @param payload 推送数据
@@ -916,6 +1051,8 @@ export class WindowManager {
       | "growth:updated"
       | "sessions:updated"
       | "attention:updated"
+      | "reminders:updated"
+      | "reminders:alerts-updated"
       | "calls:updated",
     payload:
       | PetStatePayload
@@ -925,6 +1062,8 @@ export class WindowManager {
       | CompanionGrowthSnapshot
       | SessionSnapshot[]
       | PendingAttentionPayload
+      | ScheduledReminder[]
+      | ActiveReminderAlert[]
       | CallHistoryEntry[]
       | null,
   ): void {
@@ -935,6 +1074,7 @@ export class WindowManager {
       this.hoverCardWin,
       this.dispatchWin,
       this.requestWin,
+      this.reminderWin,
     ];
     for (const win of all) {
       if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
@@ -953,6 +1093,7 @@ export class WindowManager {
       this.hoverCardWin,
       this.dispatchWin,
       this.requestWin,
+      this.reminderWin,
       this.promptMascotWin,
       this.desktopPetWin,
       this.mainWin,

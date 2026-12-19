@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AppConfig } from "../src/shared/protocol";
+import type { AppConfig, WellnessConfig, WellnessQuietRange } from "../src/shared/protocol";
 
 export const APP_DATA_DIR = path.join(os.homedir(), ".antigravity-pet");
 export const CONFIG_PATH = path.join(APP_DATA_DIR, "config.json");
@@ -89,6 +89,21 @@ export function createDefaultConfig(): AppConfig {
       personaBubblesEnabled: true,
       showInHoverCard: true,
     },
+    wellness: {
+      enabled: true,
+      mode: "focus",
+      intervalMinutes: 45,
+      topics: ["water", "stretch", "eyes", "restroom"],
+      systemIdleTracking: true,
+      lowBatteryAlertEnabled: true,
+      thermalAlertEnabled: true,
+      quietHoursEnabled: false,
+      quietRanges: [{ start: "22:00", end: "08:30" }],
+      customMessages: "",
+    },
+    reminders: {
+      soundEnabled: true,
+    },
     ui: {
       theme: "system",
       windowOpacity: 1.0,
@@ -160,6 +175,48 @@ export function mergeConfig(base: AppConfig, incoming: Partial<AppConfig> | null
       ...base.growth,
       ...(incoming.growth ?? {}),
     },
+    wellness: {
+      ...base.wellness,
+      ...(incoming.wellness ?? {}),
+      mode:
+        incoming.wellness?.mode === "focus" || incoming.wellness?.mode === "interval"
+          ? incoming.wellness.mode
+          : base.wellness.mode,
+      intervalMinutes:
+        typeof incoming.wellness?.intervalMinutes === "number" &&
+        Number.isFinite(incoming.wellness.intervalMinutes)
+          ? Math.max(5, Math.min(360, Math.round(incoming.wellness.intervalMinutes)))
+          : base.wellness.intervalMinutes,
+      topics: Array.isArray(incoming.wellness?.topics)
+        ? incoming.wellness.topics.filter(
+            (t): t is "water" | "stretch" | "eyes" | "restroom" =>
+              t === "water" || t === "stretch" || t === "eyes" || t === "restroom",
+          )
+        : base.wellness.topics,
+      systemIdleTracking:
+        typeof incoming.wellness?.systemIdleTracking === "boolean"
+          ? incoming.wellness.systemIdleTracking
+          : base.wellness.systemIdleTracking,
+      lowBatteryAlertEnabled:
+        typeof incoming.wellness?.lowBatteryAlertEnabled === "boolean"
+          ? incoming.wellness.lowBatteryAlertEnabled
+          : base.wellness.lowBatteryAlertEnabled,
+      thermalAlertEnabled:
+        typeof incoming.wellness?.thermalAlertEnabled === "boolean"
+          ? incoming.wellness.thermalAlertEnabled
+          : base.wellness.thermalAlertEnabled,
+      quietRanges: sanitizeQuietRanges(incoming.wellness, base.wellness.quietRanges),
+      customMessages:
+        typeof incoming.wellness?.customMessages === "string"
+          ? incoming.wellness.customMessages
+          : base.wellness.customMessages,
+    },
+    reminders: {
+      soundEnabled:
+        typeof incoming.reminders?.soundEnabled === "boolean"
+          ? incoming.reminders.soundEnabled
+          : base.reminders.soundEnabled,
+    },
     ui: {
       ...base.ui,
       ...(incoming.ui ?? {}),
@@ -192,6 +249,41 @@ export function mergeConfig(base: AppConfig, incoming: Partial<AppConfig> | null
     },
     accountOverrides: sanitizeAccountOverrides(incoming.accountOverrides),
   };
+}
+
+/**
+ * 清洗并兼容迁移免打扰时段数组（最多 6 组，自动迁移旧版单时段 quietStart/quietEnd）。
+ * @param incoming 读取到的健康关怀配置片段
+ * @param fallback 默认时段数组
+ * @returns 合法的免打扰时段列表
+ */
+function sanitizeQuietRanges(
+  incoming: Partial<WellnessConfig> | undefined,
+  fallback: WellnessQuietRange[],
+): WellnessQuietRange[] {
+  const hhmmRe = /^\d{2}:\d{2}$/;
+  if (Array.isArray(incoming?.quietRanges)) {
+    return incoming.quietRanges
+      .filter(
+        (r): r is WellnessQuietRange =>
+          Boolean(r) &&
+          typeof r.start === "string" &&
+          typeof r.end === "string" &&
+          hhmmRe.test(r.start) &&
+          hhmmRe.test(r.end),
+      )
+      .slice(0, 6)
+      .map((r) => ({ start: r.start, end: r.end }));
+  }
+  if (
+    typeof incoming?.quietStart === "string" &&
+    typeof incoming?.quietEnd === "string" &&
+    hhmmRe.test(incoming.quietStart) &&
+    hhmmRe.test(incoming.quietEnd)
+  ) {
+    return [{ start: incoming.quietStart, end: incoming.quietEnd }];
+  }
+  return fallback.map((r) => ({ ...r }));
 }
 
 /**

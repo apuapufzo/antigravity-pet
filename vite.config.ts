@@ -14,6 +14,7 @@ export default defineConfig({
         hoverCard: resolve(__dirname, "hover-card.html"),
         dispatch: resolve(__dirname, "dispatch.html"),
         request: resolve(__dirname, "request.html"),
+        reminder: resolve(__dirname, "reminder.html"),
       },
     },
   },

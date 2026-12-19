@@ -13,6 +13,7 @@ import {
   PRESET_PALETTES,
 } from "./color-extract";
 import { closeAllCustomSelects, CustomSelect } from "./custom-select";
+import { closeAllPixelPickers, PixelDatePicker, PixelTimePicker } from "./pixel-pickers";
 import type {
   AccountProfile,
   AgentRoleType,
@@ -28,6 +29,8 @@ import type {
   PetLibraryItem,
   PetStateName,
   PetStatePayload,
+  ReminderRepeat,
+  ScheduledReminder,
   SessionSnapshot,
   StatsWindowKey,
   ThemeMode,
@@ -35,6 +38,9 @@ import type {
   UiConfig,
   UsageRankRow,
   UsageStatsSnapshot,
+  WellnessQuietRange,
+  WellnessReminderMode,
+  WellnessTopic,
 } from "../shared/protocol";
 import { STATE_COLORS, STATE_LABELS } from "../shared/tool-labels";
 
@@ -63,6 +69,16 @@ let selMetricsSec: CustomSelect;
 let selCallsLimit: CustomSelect;
 let selStatsSec: CustomSelect;
 let selApprovalTimeout: CustomSelect;
+let selWellnessMode: CustomSelect;
+let selWellnessInterval: CustomSelect;
+let selReminderRepeat: CustomSelect;
+let remDatePicker: PixelDatePicker;
+let remTimePicker: PixelTimePicker;
+let quietRangePickers: PixelTimePicker[] = [];
+let scheduledReminders: ScheduledReminder[] = [];
+let activeReminderFilter: "upcoming" | "history" = "upcoming";
+let editingReminderId: string | null = null;
+let reminderRepeatValue: ReminderRepeat = "none";
 
 let activeTab = "desktop-pet";
 let activeStatsWindow: StatsWindowKey = "1d";
@@ -446,6 +462,7 @@ function formatQuotaWindowLabel(label: string): string {
  */
 function switchTab(tab: string): void {
   closeAllCustomSelects();
+  closeAllPixelPickers();
   closeAccountEditor();
   activeTab = tab;
   document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
@@ -463,6 +480,9 @@ function switchTab(tab: string): void {
 
   if (tab === "metrics" && latestMetrics) {
     renderMetrics(latestMetrics);
+  }
+  if (tab === "reminders") {
+    void bridge.listReminders().then((list) => renderRemindersList(list));
   }
   if (tab === "sessions") {
     void bridge.listSessions().then((list) => renderSessions(list));
@@ -582,6 +602,117 @@ function renderPetGrid(
   }
 }
 
+let lastQuietRangesSig = "";
+
+/**
+ * 渲染健康关怀的多组自定义免打扰时段行（支持逐行修改时间与删除，缓存签名避免打断正在编辑的时间控件）。
+ * @param ranges 免打扰时段数组
+ * @returns 无返回值
+ */
+function renderQuietRangesList(ranges: WellnessQuietRange[]): void {
+  const listEl = byId<HTMLDivElement>("wl-quiet-list");
+  const addBtn = byId<HTMLButtonElement>("btn-wl-add-quiet");
+  const hintEl = byId<HTMLSpanElement>("wl-quiet-count-hint");
+  const safeRanges = Array.isArray(ranges) ? ranges : [];
+
+  addBtn.disabled = safeRanges.length >= 6;
+  hintEl.textContent = `已配置 ${safeRanges.length} / 6 组时段`;
+
+  const sig = safeRanges.map((r) => `${r.start}-${r.end}`).join("|");
+  if (sig === lastQuietRangesSig && listEl.childElementCount > 0) {
+    return;
+  }
+  lastQuietRangesSig = sig;
+  for (const p of quietRangePickers) p.destroy();
+  quietRangePickers = [];
+  listEl.innerHTML = "";
+
+  if (safeRanges.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "wl-quiet-empty";
+    empty.textContent = "暂无免打扰时段，点击下方「+ 添加免打扰时段」新增";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  safeRanges.forEach((range, idx) => {
+    const row = document.createElement("div");
+    row.className = "wellness-quiet-item";
+
+    const startSlot = document.createElement("div");
+    startSlot.className = "wl-quiet-picker";
+
+    const sep = document.createElement("span");
+    sep.className = "wl-time-sep";
+    sep.textContent = "至";
+
+    const endSlot = document.createElement("div");
+    endSlot.className = "wl-quiet-picker";
+
+    const tag = document.createElement("span");
+    tag.className = "wl-quiet-tag";
+
+    let startVal = range.start || "22:00";
+    let endVal = range.end || "08:30";
+    const updateTag = (): void => {
+      tag.textContent = startVal > endVal ? "跨午夜" : "日间";
+    };
+    updateTag();
+
+    const commitRowChange = (): void => {
+      if (!config) return;
+      const next = (config.wellness.quietRanges ?? []).map((r, i) =>
+        i === idx ? { start: startVal, end: endVal } : { ...r },
+      );
+      config.wellness.quietRanges = next;
+      updateTag();
+      lastQuietRangesSig = next.map((r) => `${r.start}-${r.end}`).join("|");
+      void persistConfig();
+    };
+
+    const startPicker = new PixelTimePicker({
+      container: startSlot,
+      value: startVal,
+      compact: true,
+      onChange: (val) => {
+        startVal = val;
+        commitRowChange();
+      },
+    });
+    const endPicker = new PixelTimePicker({
+      container: endSlot,
+      value: endVal,
+      compact: true,
+      onChange: (val) => {
+        endVal = val;
+        commitRowChange();
+      },
+    });
+    quietRangePickers.push(startPicker, endPicker);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "wl-quiet-del";
+    delBtn.title = "删除该免打扰时段";
+    delBtn.textContent = "×";
+    delBtn.addEventListener("click", () => {
+      if (!config) return;
+      const next = (config.wellness.quietRanges ?? []).filter((_, i) => i !== idx);
+      config.wellness.quietRanges = next;
+      lastQuietRangesSig = "";
+      renderQuietRangesList(next);
+      void persistConfig();
+    });
+
+    row.appendChild(startSlot);
+    row.appendChild(sep);
+    row.appendChild(endSlot);
+    row.appendChild(tag);
+    row.appendChild(delBtn);
+    listEl.appendChild(row);
+  });
+}
+
 /**
  * 将内存 config 同步渲染到所有表单控件与标签值。
  * @returns 无返回值
@@ -602,6 +733,30 @@ function syncFormFromConfig(): void {
   const gr = config.growth;
   byId<HTMLInputElement>("dp-growth-enabled").checked = gr?.enabled !== false;
   byId<HTMLInputElement>("dp-persona-bubbles").checked = gr?.personaBubblesEnabled !== false;
+
+  // 健康关怀与免打扰时段配置
+  const wl = config.wellness;
+  if (wl) {
+    byId<HTMLInputElement>("wl-enabled").checked = wl.enabled !== false;
+    byId<HTMLDivElement>("wl-sub-panel").classList.toggle("disabled", !wl.enabled);
+    selWellnessMode.setValue(wl.mode);
+    selWellnessInterval.setValue(String(wl.intervalMinutes));
+    const topicSet = new Set(wl.topics ?? []);
+    document.querySelectorAll<HTMLInputElement>(".wl-topic-cb").forEach((cb) => {
+      cb.checked = topicSet.has(cb.value as WellnessTopic);
+    });
+    byId<HTMLInputElement>("wl-sys-idle").checked = wl.systemIdleTracking !== false;
+    byId<HTMLInputElement>("wl-low-batt").checked = wl.lowBatteryAlertEnabled !== false;
+    byId<HTMLInputElement>("wl-thermal").checked = wl.thermalAlertEnabled !== false;
+    byId<HTMLInputElement>("wl-quiet-enabled").checked = Boolean(wl.quietHoursEnabled);
+    byId<HTMLDivElement>("wl-quiet-box").classList.toggle("disabled", !wl.quietHoursEnabled);
+    renderQuietRangesList(wl.quietRanges ?? []);
+    const msgEl = byId<HTMLInputElement>("wl-custom-msg");
+    if (document.activeElement !== msgEl) {
+      msgEl.value = wl.customMessages || "";
+    }
+  }
+  byId<HTMLInputElement>("rem-sound-enabled").checked = config.reminders?.soundEnabled !== false;
   selDpHostScope.setValue(dp.hostScope ?? "both");
   selDblClick.setValue(dp.doubleClickAction);
   selBubbleSec.setValue(String(dp.bubbleSeconds));
@@ -1838,6 +1993,365 @@ function initCustomSelects(): void {
       void persistConfig();
     },
   });
+
+  selWellnessMode = new CustomSelect({
+    container: byId("wl-mode"),
+    options: [
+      { value: "focus", label: "智能连续专注感知（推荐）" },
+      { value: "interval", label: "固定间隔定时提醒" },
+    ],
+    onChange: (val) => {
+      if (!config) return;
+      config.wellness.mode = val as WellnessReminderMode;
+      void persistConfig();
+    },
+  });
+
+  selWellnessInterval = new CustomSelect({
+    container: byId("wl-interval"),
+    options: [
+      { value: "30", label: "每 30 分钟" },
+      { value: "45", label: "每 45 分钟（推荐）" },
+      { value: "60", label: "每 60 分钟" },
+      { value: "90", label: "每 90 分钟" },
+    ],
+    customNumber: {
+      unit: "分钟",
+      min: 5,
+      max: 360,
+      placeholder: "自定义分钟",
+      formatLabel: (v) => `自定义每 ${v} 分钟`,
+    },
+    onChange: (val) => {
+      if (!config) return;
+      config.wellness.intervalMinutes = Number(val);
+      void persistConfig();
+    },
+  });
+
+  selReminderRepeat = new CustomSelect({
+    container: byId("rem-input-repeat"),
+    options: [
+      { value: "none", label: "仅一次" },
+      { value: "daily", label: "每天" },
+      { value: "weekdays", label: "工作日" },
+      { value: "weekly", label: "每周" },
+    ],
+    onChange: (val) => {
+      reminderRepeatValue =
+        val === "daily" || val === "weekdays" || val === "weekly" ? val : "none";
+    },
+  });
+  selReminderRepeat.setValue("none");
+
+  const initDt = formatDateAndTimeInputs(new Date(Date.now() + 30 * 60_000));
+  remDatePicker = new PixelDatePicker({
+    container: byId("rem-input-date"),
+    value: initDt.dateStr,
+    onChange: () => {
+      byId<HTMLSpanElement>("rem-form-error").textContent = "";
+    },
+  });
+  remTimePicker = new PixelTimePicker({
+    container: byId("rem-input-time"),
+    value: initDt.timeStr,
+    onChange: () => {
+      byId<HTMLSpanElement>("rem-form-error").textContent = "";
+    },
+  });
+}
+
+const REMINDER_REPEAT_LABELS: Record<ReminderRepeat, string> = {
+  none: "仅一次",
+  daily: "每天",
+  weekdays: "工作日",
+  weekly: "每周",
+};
+
+/**
+ * 将 Date 格式化为 HTML input[type="date"] 与 input[type="time"] 的本地值。
+ * @param d 目标日期对象
+ * @returns { dateStr, timeStr }
+ */
+function formatDateAndTimeInputs(d: Date): { dateStr: string; timeStr: string } {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  return { dateStr: `${yyyy}-${mm}-${dd}`, timeStr: `${hh}:${min}` };
+}
+
+/**
+ * 将日期时间输入框设置为默认目标时间（默认当前时间 +30 分钟）。
+ * @param targetDate 目标日期对象
+ * @returns 无返回值
+ */
+function setReminderFormDateTime(targetDate: Date): void {
+  const { dateStr, timeStr } = formatDateAndTimeInputs(targetDate);
+  remDatePicker.setValue(dateStr);
+  remTimePicker.setValue(timeStr);
+}
+
+/**
+ * 重置定时事件新建/编辑表单。
+ * @returns 无返回值
+ */
+function resetReminderForm(): void {
+  editingReminderId = null;
+  reminderRepeatValue = "none";
+  byId<HTMLInputElement>("rem-input-title").value = "";
+  byId<HTMLInputElement>("rem-input-note").value = "";
+  byId<HTMLSpanElement>("rem-form-error").textContent = "";
+  byId<HTMLButtonElement>("btn-rem-cancel-edit").hidden = true;
+  byId<HTMLButtonElement>("btn-rem-save").textContent = "+ 添加提醒";
+  selReminderRepeat.setValue("none");
+  setReminderFormDateTime(new Date(Date.now() + 30 * 60_000));
+}
+
+/**
+ * 格式化定时提醒的展示时间与相对倒计时文案。
+ * @param ts 目标时间戳（ms）
+ * @returns { absText, relText, isPast }
+ */
+function formatReminderTimeDisplay(ts: number): {
+  absText: string;
+  relText: string;
+  isPast: boolean;
+} {
+  const d = new Date(ts);
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const isTomorrow =
+    d.getFullYear() === tomorrow.getFullYear() &&
+    d.getMonth() === tomorrow.getMonth() &&
+    d.getDate() === tomorrow.getDate();
+
+  const absText = sameDay
+    ? `今天 ${hh}:${min}`
+    : isTomorrow
+      ? `明天 ${hh}:${min}`
+      : `${d.getMonth() + 1}/${d.getDate()} ${hh}:${min}`;
+
+  const diffMs = ts - now.getTime();
+  if (diffMs <= 0) {
+    return { absText, relText: "已过期", isPast: true };
+  }
+  const mins = Math.ceil(diffMs / 60_000);
+  if (mins < 60) {
+    return { absText, relText: `${mins} 分钟后`, isPast: false };
+  }
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hours < 24) {
+    return {
+      absText,
+      relText: remMins > 0 ? `${hours} 小时 ${remMins} 分后` : `${hours} 小时后`,
+      isPast: false,
+    };
+  }
+  const days = Math.floor(hours / 24);
+  return { absText, relText: `${days} 天后`, isPast: false };
+}
+
+/**
+ * 渲染定时提醒列表（区分「待提醒」与「已完成 / 过期」）。
+ * @param items 全量提醒数组
+ * @returns 无返回值
+ */
+function renderRemindersList(items: ScheduledReminder[]): void {
+  scheduledReminders = Array.isArray(items) ? items : [];
+  const upcoming = scheduledReminders.filter((r) => r.enabled && !r.completed);
+  const history = scheduledReminders.filter((r) => !r.enabled || r.completed);
+
+  byId<HTMLSpanElement>("rem-count-upcoming").textContent = String(upcoming.length);
+  byId<HTMLSpanElement>("rem-count-history").textContent = String(history.length);
+  byId<HTMLButtonElement>("btn-rem-clear-history").hidden =
+    activeReminderFilter !== "history" || history.length === 0;
+
+  const listEl = byId<HTMLDivElement>("rem-list");
+  listEl.innerHTML = "";
+  const visible = activeReminderFilter === "upcoming" ? upcoming : history;
+
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "rem-empty";
+    empty.textContent =
+      activeReminderFilter === "upcoming"
+        ? "暂无待提醒事件，在上方输入内容并选择时间即可创建"
+        : "暂无已完成或过期的历史提醒";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const item of visible) {
+    const isHistory = !item.enabled || item.completed;
+    const effectiveTs = item.snoozeAt ?? item.triggerAt;
+    const { absText, relText, isPast } = formatReminderTimeDisplay(effectiveTs);
+
+    const row = document.createElement("div");
+    row.className = `rem-item${item.completed ? " done" : ""}`;
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "rem-item-cb";
+    cb.checked = item.completed;
+    cb.title = item.completed ? "取消完成并重新启用" : "标记为已完成";
+    cb.addEventListener("change", async () => {
+      const next = await bridge.updateReminder(item.id, { completed: cb.checked });
+      renderRemindersList(next);
+    });
+
+    const body = document.createElement("div");
+    body.className = "rem-item-body";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "rem-item-title";
+    titleEl.textContent = item.title;
+    body.appendChild(titleEl);
+
+    if (item.note) {
+      const noteEl = document.createElement("div");
+      noteEl.className = "rem-item-note";
+      noteEl.textContent = item.note;
+      body.appendChild(noteEl);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "rem-item-meta";
+    const timeSpan = document.createElement("span");
+    timeSpan.textContent = absText;
+    meta.appendChild(timeSpan);
+
+    if (item.snoozeAt && !isHistory) {
+      const snoozeBadge = document.createElement("span");
+      snoozeBadge.className = "rem-badge snoozed";
+      snoozeBadge.textContent = `已暂缓 · ${relText}`;
+      meta.appendChild(snoozeBadge);
+    } else if (!isHistory) {
+      const relBadge = document.createElement("span");
+      relBadge.className = `rem-badge${isPast ? " expired" : ""}`;
+      relBadge.textContent = relText;
+      meta.appendChild(relBadge);
+    } else {
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `rem-badge${item.completed ? "" : " expired"}`;
+      statusBadge.textContent = item.completed ? "已完成" : "已过期";
+      meta.appendChild(statusBadge);
+    }
+
+    if (item.repeat !== "none") {
+      const repBadge = document.createElement("span");
+      repBadge.className = "rem-badge repeat";
+      repBadge.textContent = REMINDER_REPEAT_LABELS[item.repeat];
+      meta.appendChild(repBadge);
+    }
+    body.appendChild(meta);
+
+    const ops = document.createElement("div");
+    ops.className = "rem-item-ops";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "rem-op-btn";
+    editBtn.textContent = "编辑";
+    editBtn.addEventListener("click", () => {
+      editingReminderId = item.id;
+      reminderRepeatValue = item.repeat;
+      byId<HTMLInputElement>("rem-input-title").value = item.title;
+      byId<HTMLInputElement>("rem-input-note").value = item.note || "";
+      setReminderFormDateTime(new Date(item.triggerAt));
+      selReminderRepeat.setValue(item.repeat);
+      byId<HTMLButtonElement>("btn-rem-cancel-edit").hidden = false;
+      byId<HTMLButtonElement>("btn-rem-save").textContent = "保存修改";
+      byId<HTMLSpanElement>("rem-form-error").textContent = "";
+      byId<HTMLInputElement>("rem-input-title").focus();
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "rem-op-btn danger";
+    delBtn.textContent = "删除";
+    delBtn.addEventListener("click", async () => {
+      if (editingReminderId === item.id) {
+        resetReminderForm();
+      }
+      const next = await bridge.deleteReminder(item.id);
+      renderRemindersList(next);
+    });
+
+    ops.appendChild(editBtn);
+    ops.appendChild(delBtn);
+
+    row.appendChild(cb);
+    row.appendChild(body);
+    row.appendChild(ops);
+    listEl.appendChild(row);
+  }
+}
+
+/**
+ * 提交定时提醒表单（新建或保存编辑）。
+ * @returns Promise<void>
+ */
+async function submitReminderForm(): Promise<void> {
+  const titleEl = byId<HTMLInputElement>("rem-input-title");
+  const noteEl = byId<HTMLInputElement>("rem-input-note");
+  const errEl = byId<HTMLSpanElement>("rem-form-error");
+
+  const title = titleEl.value.trim();
+  if (!title) {
+    errEl.textContent = "请先填写要提醒的事项内容";
+    titleEl.focus();
+    return;
+  }
+  const dateVal = remDatePicker.getValue();
+  const timeVal = remTimePicker.getValue();
+  if (!dateVal || !timeVal) {
+    errEl.textContent = "请选择完整的日期和时间";
+    return;
+  }
+  const parsed = new Date(`${dateVal}T${timeVal}:00`);
+  if (!Number.isFinite(parsed.getTime())) {
+    errEl.textContent = "日期或时间格式无效";
+    return;
+  }
+  if (parsed.getTime() <= Date.now() - 30_000 && reminderRepeatValue === "none") {
+    errEl.textContent = "单次提醒时间需晚于当前时刻";
+    return;
+  }
+
+  errEl.textContent = "";
+  const note = noteEl.value.trim();
+  let updated: ScheduledReminder[];
+  if (editingReminderId) {
+    updated = await bridge.updateReminder(editingReminderId, {
+      title,
+      note,
+      triggerAt: parsed.getTime(),
+      repeat: reminderRepeatValue,
+    });
+  } else {
+    updated = await bridge.addReminder({
+      title,
+      note,
+      triggerAt: parsed.getTime(),
+      repeat: reminderRepeatValue,
+    });
+  }
+  activeReminderFilter = "upcoming";
+  document.querySelectorAll<HTMLButtonElement>("#rem-filter-bar .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.filter === "upcoming");
+  });
+  renderRemindersList(updated);
+  resetReminderForm();
 }
 
 /**
@@ -2041,6 +2555,145 @@ function bindEvents(): void {
   };
   byId("btn-dp-preview-fx").addEventListener("click", () => triggerGrowthFxPreview("dp"));
   byId("btn-pm-preview-fx").addEventListener("click", () => triggerGrowthFxPreview("pm"));
+
+  // ── 定时事件提醒控件 ──
+  byId<HTMLInputElement>("rem-sound-enabled").addEventListener("change", (e) => {
+    if (!config) return;
+    config.reminders = {
+      ...(config.reminders ?? { soundEnabled: true }),
+      soundEnabled: (e.target as HTMLInputElement).checked,
+    };
+    void persistConfig();
+  });
+  byId("btn-rem-preview").addEventListener("click", () => {
+    void bridge.previewReminderAlert();
+  });
+  document.querySelectorAll<HTMLButtonElement>(".rem-preset-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const preset = btn.dataset.preset;
+      const d = new Date();
+      if (preset === "15m") {
+        d.setMinutes(d.getMinutes() + 15);
+      } else if (preset === "30m") {
+        d.setMinutes(d.getMinutes() + 30);
+      } else if (preset === "60m") {
+        d.setMinutes(d.getMinutes() + 60);
+      } else if (preset === "tomorrow") {
+        d.setDate(d.getDate() + 1);
+        d.setHours(9, 30, 0, 0);
+      }
+      setReminderFormDateTime(d);
+      byId<HTMLSpanElement>("rem-form-error").textContent = "";
+    });
+  });
+  byId("btn-rem-save").addEventListener("click", () => void submitReminderForm());
+  byId("btn-rem-cancel-edit").addEventListener("click", () => resetReminderForm());
+  byId<HTMLInputElement>("rem-input-title").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void submitReminderForm();
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>("#rem-filter-bar .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextFilter = btn.dataset.filter === "history" ? "history" : "upcoming";
+      activeReminderFilter = nextFilter;
+      document.querySelectorAll<HTMLButtonElement>("#rem-filter-bar .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.filter === nextFilter);
+      });
+      renderRemindersList(scheduledReminders);
+    });
+  });
+  byId("btn-rem-clear-history").addEventListener("click", async () => {
+    const next = await bridge.clearCompletedReminders();
+    renderRemindersList(next);
+  });
+
+  // ── 健康关怀与久坐提醒控件 ──
+  byId<HTMLInputElement>("wl-enabled").addEventListener("change", (e) => {
+    if (!config) return;
+    config.wellness.enabled = (e.target as HTMLInputElement).checked;
+    void persistConfig();
+  });
+  document.querySelectorAll<HTMLInputElement>(".wl-topic-cb").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      if (!config) return;
+      const checked: WellnessTopic[] = [];
+      document.querySelectorAll<HTMLInputElement>(".wl-topic-cb").forEach((el) => {
+        if (el.checked) checked.push(el.value as WellnessTopic);
+      });
+      config.wellness.topics = checked;
+      void persistConfig();
+    });
+  });
+  byId<HTMLInputElement>("wl-sys-idle").addEventListener("change", (e) => {
+    if (!config) return;
+    config.wellness.systemIdleTracking = (e.target as HTMLInputElement).checked;
+    void persistConfig();
+  });
+  byId<HTMLInputElement>("wl-low-batt").addEventListener("change", (e) => {
+    if (!config) return;
+    config.wellness.lowBatteryAlertEnabled = (e.target as HTMLInputElement).checked;
+    void persistConfig();
+  });
+  byId<HTMLInputElement>("wl-thermal").addEventListener("change", (e) => {
+    if (!config) return;
+    config.wellness.thermalAlertEnabled = (e.target as HTMLInputElement).checked;
+    void persistConfig();
+  });
+  byId<HTMLInputElement>("wl-quiet-enabled").addEventListener("change", (e) => {
+    if (!config) return;
+    config.wellness.quietHoursEnabled = (e.target as HTMLInputElement).checked;
+    void persistConfig();
+  });
+  byId<HTMLButtonElement>("btn-wl-add-quiet").addEventListener("click", () => {
+    if (!config) return;
+    const ranges = Array.isArray(config.wellness.quietRanges)
+      ? [...config.wellness.quietRanges]
+      : [];
+    if (ranges.length >= 6) return;
+    // 智能推荐默认时段：若尚无日间午休时段则默认补充 12:00 ~ 14:00，否则补充 22:00 ~ 08:30
+    const hasNoon = ranges.some((r) => r.start.startsWith("12:") || r.start.startsWith("13:"));
+    const hasNight = ranges.some((r) => Number(r.start.slice(0, 2)) >= 20);
+    const nextRange = !hasNight
+      ? { start: "22:00", end: "08:30" }
+      : !hasNoon
+        ? { start: "12:00", end: "14:00" }
+        : { start: "18:00", end: "19:30" };
+    ranges.push(nextRange);
+    config.wellness.quietRanges = ranges;
+    renderQuietRangesList(ranges);
+    void persistConfig();
+  });
+  byId<HTMLInputElement>("wl-custom-msg").addEventListener("input", (e) => {
+    if (!config) return;
+    config.wellness.customMessages = (e.target as HTMLInputElement).value;
+    schedulePersistConfig();
+  });
+  const wellnessPreviewColors: Record<string, string> = {
+    water: "#38bdf8",
+    stretch: "#f59e0b",
+    eyes: "#10b981",
+    restroom: "#8b5cf6",
+    battery: "#f97316",
+    thermal: "#ef4444",
+  };
+  byId("btn-wl-preview").addEventListener("click", async () => {
+    const res = await bridge.previewWellnessReminder();
+    if (previewFxResetTimer !== null) {
+      window.clearTimeout(previewFxResetTimer);
+      previewFxResetTimer = null;
+    }
+    dpAnimator?.triggerWellnessReminder(res.scene);
+    byId<HTMLSpanElement>("dp-pb-dot").style.background =
+      wellnessPreviewColors[res.scene] || "#38bdf8";
+    byId<HTMLSpanElement>("dp-pb-text").textContent = res.shortText;
+    previewFxResetTimer = window.setTimeout(() => {
+      previewFxResetTimer = null;
+      byId<HTMLSpanElement>("dp-pb-dot").style.background = STATE_COLORS[simulatedState];
+      byId<HTMLSpanElement>("dp-pb-text").textContent = STATE_LABELS[simulatedState];
+    }, 2600);
+  });
   byId<HTMLInputElement>("dp-scale").addEventListener("input", (e) => {
     if (!config) return;
     config.desktopPet.scale = Number((e.target as HTMLInputElement).value);
@@ -2521,6 +3174,8 @@ function bindEvents(): void {
   // 主界面隐藏到后台时彻底暂停 Canvas 动画与自动刷新定时器，恢复可见时按需补刷脏数据
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      closeAllCustomSelects();
+      closeAllPixelPickers();
       dpAnimator?.pause();
       pmAnimator?.pause();
       stopStatsAutoRefresh();
@@ -2567,20 +3222,24 @@ async function bootstrap(): Promise<void> {
   bindEvents();
   renderSimBar();
 
-  const [cfg, pets, metrics, sessions, petState, calls, account, growth] = await Promise.all([
-    bridge.getConfig(),
-    bridge.listPets(),
-    bridge.getMetrics(),
-    bridge.listSessions(),
-    bridge.getPetState(),
-    bridge.getRecentCalls(),
-    bridge.getAccountProfile(),
-    bridge.getGrowth(),
-  ]);
+  const [cfg, pets, metrics, sessions, petState, calls, account, growth, reminders] =
+    await Promise.all([
+      bridge.getConfig(),
+      bridge.listPets(),
+      bridge.getMetrics(),
+      bridge.listSessions(),
+      bridge.getPetState(),
+      bridge.getRecentCalls(),
+      bridge.getAccountProfile(),
+      bridge.getGrowth(),
+      bridge.listReminders(),
+    ]);
 
   config = cfg;
   library = pets;
   syncFormFromConfig();
+  resetReminderForm();
+  renderRemindersList(reminders);
   renderAccountProfile(account);
   renderMetrics(metrics);
   renderGrowth(growth);
@@ -2645,6 +3304,9 @@ async function bootstrap(): Promise<void> {
       return;
     }
     renderSidebarState(next);
+  });
+  bridge.onRemindersUpdate((next) => {
+    renderRemindersList(next);
   });
   bridge.onSwitchTab((tab) => switchTab(tab));
 }

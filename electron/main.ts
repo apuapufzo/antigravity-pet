@@ -13,14 +13,17 @@ import {
   nativeImage,
   nativeTheme,
   Notification,
+  powerMonitor,
   shell,
   systemPreferences,
   Tray,
 } from "electron";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type {
+  ActiveReminderAlert,
   AppConfig,
   AttentionDecision,
   CompanionGrowthSnapshot,
@@ -34,6 +37,8 @@ import type {
   PetLibraryItem,
   PetStateName,
   PetStatePayload,
+  ReminderRepeat,
+  ScheduledReminder,
   SessionSnapshot,
   StatsWindowKey,
 } from "../src/shared/protocol";
@@ -60,12 +65,14 @@ import {
 import { SessionStateServer } from "./ipc-server";
 import { MetricsManager, resolveAgyCliPath } from "./metrics";
 import { loadPetLibrary } from "./pet-registry";
+import { ReminderStore } from "./reminders";
 import { calcCacheHitRate, StatsStore } from "./stats-store";
 import {
   dispatchTaskViaAgy,
   getAvailableModels,
   listLocalProjects,
 } from "./task-dispatcher";
+import { WellnessScheduler, type WellnessSystemSignals } from "./wellness";
 import { computeAnchorOffsetFromScreen, NativeWindowTracker } from "./window-tracker";
 import { resolveAppPaths, WindowManager } from "./windows";
 
@@ -90,6 +97,14 @@ let appPaths: ReturnType<typeof resolveAppPaths>;
 let metricsRefreshTimer: NodeJS.Timeout | null = null;
 let trayRebuildTimer: NodeJS.Timeout | null = null;
 let levelUpDelayTimer: NodeJS.Timeout | null = null;
+let wellnessCheckTimer: NodeJS.Timeout | null = null;
+const wellnessScheduler = new WellnessScheduler();
+let reminderCheckTimer: NodeJS.Timeout | null = null;
+let reminderStore: ReminderStore;
+let activeReminderAlerts: ActiveReminderAlert[] = [];
+let cachedBatteryPercent: number | null = null;
+let lastBatteryCheckAt = 0;
+let batteryCheckInFlight = false;
 let lastHostFrontmost = false;
 let lastBroadcastGrowthSig = "";
 let growthBaselineReady = false;
@@ -241,24 +256,242 @@ function maybeEmitTaskEndPersonaBubbles(): void {
     }
   }
 
-  // 2. 上下文窗口占用 >= 85% 时的轻提示（同会话 20 分钟冷却）
-  if (!currentConfig.growth.personaBubblesEnabled) return;
-  const cs = metricsManager.getSnapshot().currentSession;
-  const now = Date.now();
-  if (
-    cs.contextUsagePercent != null &&
-    cs.contextUsagePercent >= 85 &&
-    (cs.conversationId !== lastHighContextConvId || now - lastHighContextBubbleAt > 20 * 60 * 1000)
-  ) {
-    lastHighContextConvId = cs.conversationId ?? "";
-    lastHighContextBubbleAt = now;
-    windowManager.broadcast("pet:persona-bubble", {
-      kind: "high_context",
-      text: `脑容量快满啦（${cs.contextUsagePercent.toFixed(1)}%），建议开新会话`,
-      shortText: `上下文 ${cs.contextUsagePercent.toFixed(0)}%`,
-      ts: now,
-    });
+  // 3. 上下文窗口占用 >= 85% 时的轻提示（同会话 20 分钟冷却）
+  if (currentConfig.growth.personaBubblesEnabled) {
+    const cs = metricsManager.getSnapshot().currentSession;
+    const now = Date.now();
+    if (
+      cs.contextUsagePercent != null &&
+      cs.contextUsagePercent >= 85 &&
+      (cs.conversationId !== lastHighContextConvId || now - lastHighContextBubbleAt > 20 * 60 * 1000)
+    ) {
+      lastHighContextConvId = cs.conversationId ?? "";
+      lastHighContextBubbleAt = now;
+      windowManager.broadcast("pet:persona-bubble", {
+        kind: "high_context",
+        text: `脑容量快满啦（${cs.contextUsagePercent.toFixed(1)}%），建议开新会话`,
+        shortText: `上下文 ${cs.contextUsagePercent.toFixed(0)}%`,
+        ts: now,
+      });
+      return;
+    }
   }
+
+  // 4. 健康关怀 / 久坐喝水智能提醒（在任务结束间隙触发，高强度大任务刚收尾可顺势温和提醒）
+  const cs = metricsManager.getSnapshot().currentSession;
+  const highIntensityJustEnded = Boolean(
+    (primary?.lastTurnDurationMs && primary.lastTurnDurationMs >= 90_000) ||
+      (cs.contextUsagePercent != null && cs.contextUsagePercent >= 80),
+  );
+  maybeEmitWellnessReminder(highIntensityJustEnded);
+}
+
+/**
+ * 异步只读查询 macOS 当前电池百分比（仅在电池供电且开启低电量提醒时最多每 60 秒执行一次，插电态零开销）。
+ * @returns 无返回值
+ */
+function refreshBatteryPercentAsync(): void {
+  if (batteryCheckInFlight) return;
+  const now = Date.now();
+  if (now - lastBatteryCheckAt < 60_000) return;
+  batteryCheckInFlight = true;
+  lastBatteryCheckAt = now;
+  execFile("/usr/bin/pmset", ["-g", "batt"], { timeout: 1500 }, (err, stdout) => {
+    batteryCheckInFlight = false;
+    if (err || !stdout) return;
+    const match = stdout.match(/(\d{1,3})%/);
+    if (match) {
+      const pct = Number(match[1]);
+      if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+        cachedBatteryPercent = pct;
+      }
+    }
+  });
+}
+
+/**
+ * 采集零权限 macOS 系统只读状态信号（系统闲置秒数、供电与电量、热降频档位）。
+ * @param highIntensityJustEnded 本次评估是否紧跟在一轮高强度任务收尾之后
+ * @returns WellnessSystemSignals
+ */
+function collectWellnessSignals(highIntensityJustEnded: boolean): WellnessSystemSignals {
+  const wl = currentConfig.wellness;
+  const signals: WellnessSystemSignals = { highIntensityJustEnded };
+
+  try {
+    if (typeof powerMonitor.getSystemIdleState === "function") {
+      signals.screenLocked = powerMonitor.getSystemIdleState(60) === "locked";
+    }
+  } catch {
+    // 忽略异常环境
+  }
+
+  if (wl?.systemIdleTracking !== false) {
+    try {
+      signals.systemIdleSeconds = powerMonitor.getSystemIdleTime();
+    } catch {
+      // 忽略异常环境
+    }
+  }
+
+  if (wl?.lowBatteryAlertEnabled !== false) {
+    try {
+      const onBattery =
+        typeof powerMonitor.isOnBatteryPower === "function"
+          ? powerMonitor.isOnBatteryPower()
+          : false;
+      signals.onBattery = onBattery;
+      if (onBattery) {
+        refreshBatteryPercentAsync();
+        signals.batteryPercent = cachedBatteryPercent;
+      } else {
+        cachedBatteryPercent = null;
+        signals.batteryPercent = null;
+      }
+    } catch {
+      // 忽略异常环境
+    }
+  }
+
+  if (wl?.thermalAlertEnabled !== false) {
+    try {
+      if (typeof powerMonitor.getCurrentThermalState === "function") {
+        signals.thermalState = powerMonitor.getCurrentThermalState();
+      }
+    } catch {
+      // 忽略异常环境
+    }
+  }
+
+  return signals;
+}
+
+/**
+ * 评估并在合适时机发送一次健康关怀提醒（任务繁忙或免打扰时段内绝不打扰）。
+ * @param highIntensityJustEnded 是否刚结束一轮高强度大任务
+ * @returns 无返回值
+ */
+function maybeEmitWellnessReminder(highIntensityJustEnded = false): void {
+  if (!currentConfig.wellness?.enabled || !stateServer || !windowManager) return;
+  const primary = stateServer.getPrimarySession(currentConfig.desktopPet.hostScope ?? "both");
+  const curState: PetStateName = primary?.effectiveState ?? "idle";
+  const isBusy = BUSY_PET_STATES.has(curState);
+  const isSleeping = curState === "sleep";
+  const msg = wellnessScheduler.evaluate(currentConfig.wellness, {
+    isBusy,
+    isSleeping,
+    signals: collectWellnessSignals(highIntensityJustEnded),
+  });
+  if (!msg) return;
+  windowManager.broadcast("pet:persona-bubble", {
+    kind: "wellness",
+    text: msg.text,
+    shortText: msg.shortText,
+    animation: "wellness",
+    wellnessScene: msg.scene,
+    interactive: true,
+    durationMs: 7500,
+    ts: Date.now(),
+  });
+}
+
+/**
+ * 按健康关怀开关启停轻量检查定时器（每 30 秒检查一次；关闭总开关后彻底零定时器）。
+ * @returns 无返回值
+ */
+function syncWellnessTimer(): void {
+  if (wellnessCheckTimer) {
+    clearInterval(wellnessCheckTimer);
+    wellnessCheckTimer = null;
+  }
+  if (!currentConfig.wellness?.enabled) return;
+  wellnessCheckTimer = setInterval(() => {
+    maybeEmitWellnessReminder();
+  }, 30_000);
+}
+
+/**
+ * 播放 macOS 原生柔和提示音（Glass.aiff，音量 0.45；异步非阻塞，关闭开关时完全静默）。
+ * @returns 无返回值
+ */
+function playGentleReminderChime(): void {
+  if (currentConfig.reminders?.soundEnabled === false) return;
+  if (process.platform !== "darwin") return;
+  const soundFile = "/System/Library/Sounds/Glass.aiff";
+  if (!fs.existsSync(soundFile)) return;
+  execFile("/usr/bin/afplay", ["-v", "0.45", soundFile], { timeout: 4000 }, () => {
+    // 忽略音频播放异常
+  });
+}
+
+/**
+ * 广播当前活跃的定时提醒浮窗队列并同步显示/隐藏浮窗。
+ * @returns 无返回值
+ */
+function syncReminderAlertsUi(): void {
+  if (!windowManager) return;
+  windowManager.syncReminderWindow(activeReminderAlerts);
+  windowManager.broadcast("reminders:alerts-updated", activeReminderAlerts);
+}
+
+/**
+ * 巡检是否有到点的定时事件提醒（锁屏态等待解锁；合盖错过 <= 30 分钟解锁后柔和补提）。
+ * @returns 无返回值
+ */
+function pollScheduledReminders(): void {
+  if (!reminderStore || !windowManager) return;
+  const screenLocked =
+    typeof powerMonitor.getSystemIdleState === "function" &&
+    powerMonitor.getSystemIdleState(60) === "locked";
+  const due = reminderStore.pollDue(Date.now(), screenLocked);
+  if (due.length === 0) {
+    syncReminderTimer();
+    return;
+  }
+
+  activeReminderAlerts = [...activeReminderAlerts, ...due];
+  syncReminderAlertsUi();
+  windowManager.broadcast("reminders:updated", reminderStore.list());
+  playGentleReminderChime();
+  // 触发宠物像素双铃小闹钟摇晃动画与短气泡
+  const first = due[0];
+  windowManager.broadcast("pet:persona-bubble", {
+    kind: "wellness",
+    text: `叮咚！到点啦：${first.title}`,
+    shortText: "叮咚！到点啦",
+    animation: "wellness",
+    wellnessScene: "alarm",
+    interactive: false,
+    durationMs: 3200,
+    ts: Date.now(),
+  });
+  syncReminderTimer();
+}
+
+/**
+ * 精准调度下一次定时提醒唤醒（在最后 1 分钟内按毫秒精准对齐至整点 :00 触发，远期每 60 秒轻同步防时钟漂移；无待触发事件时零定时器）。
+ * @returns 无返回值
+ */
+function syncReminderTimer(): void {
+  if (reminderCheckTimer) {
+    clearTimeout(reminderCheckTimer);
+    reminderCheckTimer = null;
+  }
+  if (!reminderStore) return;
+  const pending = reminderStore.list().filter((r) => r.enabled && !r.completed);
+  if (pending.length === 0) return;
+
+  const earliestAt = pending.reduce((min, r) => {
+    const t = r.snoozeAt ?? r.triggerAt;
+    return t < min ? t : min;
+  }, Infinity);
+  const deltaMs = earliestAt - Date.now();
+  // 若已到点且可能正处于锁屏态，每 5 秒轻复查一次等待解锁；否则精准对齐到触发时刻 + 60ms（最长单次等待 60 秒）
+  const delayMs = deltaMs <= 0 ? 5_000 : Math.min(60_000, Math.max(120, deltaMs + 60));
+  reminderCheckTimer = setTimeout(() => {
+    reminderCheckTimer = null;
+    pollScheduledReminders();
+  }, delayMs);
 }
 
 /**
@@ -513,19 +746,40 @@ function rebuildTrayMenu(): void {
 }
 
 /**
+ * 按触发来源（桌面宠物 / 输入框吉祥物）解析应唤起的目标宿主客户端，严格遵循各自独立配置的 hostScope。
+ * @param kind 触发来源（desktop / mascot）
+ * @returns 目标宿主客户端类型
+ */
+function resolveHostTargetForKind(kind: "desktop" | "mascot"): HostClientType {
+  const scope =
+    kind === "mascot"
+      ? currentConfig.promptMascot.hostScope ?? "both"
+      : currentConfig.desktopPet.hostScope ?? "both";
+  if (scope === "antigravity" || scope === "antigravity-ide") {
+    return scope;
+  }
+  if (kind === "mascot") {
+    const tracked = windowManager.getLastTrackedHost()?.client;
+    if (tracked === "antigravity" || tracked === "antigravity-ide") {
+      return tracked;
+    }
+  }
+  return stateServer.getPrimarySession(scope)?.client ?? "antigravity";
+}
+
+/**
  * 弹出宠物右键菜单。
  * @param kind 右键点击来源（desktop / mascot）
  * @returns 无返回值
  */
 function popupPetContextMenu(kind: "desktop" | "mascot"): void {
-  const primary = stateServer.getPrimarySession();
   const activePetId =
     kind === "desktop" ? currentConfig.desktopPet.pet : currentConfig.promptMascot.pet;
 
   const menu = Menu.buildFromTemplate([
     {
       label: "唤起 Antigravity 窗口",
-      click: () => windowTracker.activateHost(primary?.client ?? "antigravity"),
+      click: () => windowTracker.activateHost(resolveHostTargetForKind(kind)),
     },
     {
       label: "快捷派发新任务…",
@@ -687,6 +941,7 @@ function applyConfigUpdate(next: AppConfig): AppConfig {
   }
   windowManager.syncDesktopPetWindow();
   windowManager.syncPromptMascotWindow(windowTracker.getSnapshot());
+  syncWellnessTimer();
   windowManager.broadcast("config:updated", currentConfig);
   windowManager.broadcast("pet:state", buildPetStatePayload());
   scheduleTrayRebuild();
@@ -781,6 +1036,125 @@ function registerIpcHandlers(): void {
       isPreview: true,
       ts: Date.now(),
     });
+  });
+  ipcMain.handle("wellness:preview", () => {
+    const msg = wellnessScheduler.buildPreview(currentConfig.wellness);
+    windowManager.broadcast("pet:persona-bubble", {
+      kind: "wellness",
+      text: msg.text,
+      shortText: msg.shortText,
+      animation: "wellness",
+      wellnessScene: msg.scene,
+      interactive: true,
+      durationMs: 7500,
+      isPreview: true,
+      ts: Date.now(),
+    });
+    return msg;
+  });
+  ipcMain.handle("wellness:ack", () => {
+    wellnessScheduler.acknowledge();
+  });
+  ipcMain.handle("reminders:list", () => reminderStore.list());
+  ipcMain.handle(
+    "reminders:add",
+    (
+      _e,
+      input: { title: string; note?: string; triggerAt: number; repeat?: ReminderRepeat },
+    ) => {
+      reminderStore.add(input);
+      const list = reminderStore.list();
+      windowManager.broadcast("reminders:updated", list);
+      syncReminderTimer();
+      return list;
+    },
+  );
+  ipcMain.handle(
+    "reminders:update",
+    (
+      _e,
+      payload: {
+        id: string;
+        patch: Partial<
+          Pick<ScheduledReminder, "title" | "note" | "triggerAt" | "repeat" | "enabled" | "completed">
+        >;
+      },
+    ) => {
+      reminderStore.update(payload.id, payload.patch);
+      const list = reminderStore.list();
+      windowManager.broadcast("reminders:updated", list);
+      syncReminderTimer();
+      return list;
+    },
+  );
+  ipcMain.handle("reminders:delete", (_e, id: string) => {
+    reminderStore.remove(id);
+    activeReminderAlerts = activeReminderAlerts.filter((a) => a.reminderId !== id);
+    syncReminderAlertsUi();
+    const list = reminderStore.list();
+    windowManager.broadcast("reminders:updated", list);
+    syncReminderTimer();
+    return list;
+  });
+  ipcMain.handle("reminders:clear-completed", () => {
+    reminderStore.clearCompleted();
+    const list = reminderStore.list();
+    windowManager.broadcast("reminders:updated", list);
+    syncReminderTimer();
+    return list;
+  });
+  ipcMain.handle("reminders:alerts-get", () => activeReminderAlerts);
+  ipcMain.handle("reminders:alert-dismiss", (_e, alertId: string) => {
+    lastPetInteractionAt = Date.now();
+    activeReminderAlerts = activeReminderAlerts.filter((a) => a.id !== alertId);
+    syncReminderAlertsUi();
+  });
+  ipcMain.handle(
+    "reminders:alert-snooze",
+    (_e, payload: { alertId: string; minutes?: number }) => {
+      lastPetInteractionAt = Date.now();
+      const target = activeReminderAlerts.find((a) => a.id === payload.alertId);
+      activeReminderAlerts = activeReminderAlerts.filter((a) => a.id !== payload.alertId);
+      syncReminderAlertsUi();
+      if (target && !target.isPreview) {
+        reminderStore.snooze(target.reminderId, payload.minutes ?? 5);
+        windowManager.broadcast("reminders:updated", reminderStore.list());
+        syncReminderTimer();
+      }
+    },
+  );
+  ipcMain.handle("reminders:alert-preview", () => {
+    const now = Date.now();
+    const previewAlert: ActiveReminderAlert = {
+      id: `preview_rem_${now}`,
+      reminderId: "preview",
+      title: "下午 15:30 评审需求方案",
+      note: "提前准备好演示页面，顺便带杯水去会议室",
+      scheduledAt: now,
+      repeat: "weekdays",
+      isPreview: true,
+      ts: now,
+    };
+    activeReminderAlerts = [
+      previewAlert,
+      ...activeReminderAlerts.filter((a) => !a.isPreview),
+    ];
+    syncReminderAlertsUi();
+    playGentleReminderChime();
+    windowManager.broadcast("pet:persona-bubble", {
+      kind: "wellness",
+      text: "叮咚！到点啦：评审需求方案",
+      shortText: "叮咚！到点啦",
+      animation: "wellness",
+      wellnessScene: "alarm",
+      interactive: false,
+      isPreview: true,
+      durationMs: 3200,
+      ts: now,
+    });
+  });
+  ipcMain.handle("reminders:resize", (_e, height: number) => {
+    windowManager.resizeReminderWindow(height);
   });
   ipcMain.handle("calls:recent", (_e, limit?: number) =>
     statsStore.getRecentCalls(limit ?? currentConfig.metrics.recentCallsLimit),
@@ -1000,20 +1374,24 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     "host:activate",
-    (_e, client?: HostClientType, opts?: { petIfFrontmost?: boolean }): "activated" | "pet" => {
+    (event, client?: HostClientType, opts?: { petIfFrontmost?: boolean }): "activated" | "pet" => {
+      const senderWin = BrowserWindow.fromWebContents(event.sender);
+      const fromMascotHover =
+        windowManager.isHoverCardWindow(senderWin) &&
+        windowManager.getActiveHoverKind() === "mascot";
       windowManager.hideHoverCard();
-      const scope = currentConfig.desktopPet.hostScope ?? "both";
+      const kind: "desktop" | "mascot" = fromMascotHover ? "mascot" : "desktop";
+      const scope =
+        kind === "mascot"
+          ? currentConfig.promptMascot.hostScope ?? "both"
+          : currentConfig.desktopPet.hostScope ?? "both";
       if (
         opts?.petIfFrontmost &&
         windowTracker.isHostFrontmost(scope, windowManager.isMainWindowFocused())
       ) {
         return "pet";
       }
-      const scopedDefault: HostClientType =
-        scope === "antigravity" || scope === "antigravity-ide"
-          ? scope
-          : stateServer.getPrimarySession()?.client ?? "antigravity";
-      const target = client ?? scopedDefault;
+      const target = client ?? resolveHostTargetForKind(kind);
       windowTracker.activateHost(target);
       return "activated";
     },
@@ -1242,6 +1620,14 @@ app.on("before-quit", () => {
     clearTimeout(levelUpDelayTimer);
     levelUpDelayTimer = null;
   }
+  if (wellnessCheckTimer) {
+    clearInterval(wellnessCheckTimer);
+    wellnessCheckTimer = null;
+  }
+  if (reminderCheckTimer) {
+    clearTimeout(reminderCheckTimer);
+    reminderCheckTimer = null;
+  }
   statsStore?.flushCacheSync();
   stateServer?.stop();
   metricsManager?.stopQuotaPolling();
@@ -1301,6 +1687,7 @@ app.whenReady().then(() => {
   });
 
   statsStore = new StatsStore();
+  reminderStore = new ReminderStore();
   const persistedGrowth = loadPersistedGrowthState();
   if (persistedGrowth) {
     lastAnnouncedLevel = persistedGrowth.lastAnnouncedLevel;
@@ -1313,6 +1700,9 @@ app.whenReady().then(() => {
       windowManager.broadcast("pet:state", payload);
       windowManager.broadcast("sessions:updated", enrichSessions(stateServer.listSessions()));
       scheduleTrayRebuild();
+      if (BUSY_PET_STATES.has(payload.state) || payload.state === "ready") {
+        wellnessScheduler.recordActivity();
+      }
       if (payload.state === "ready" || payload.state === "idle") {
         maybeEmitTaskEndPersonaBubbles();
       }
@@ -1388,6 +1778,44 @@ app.whenReady().then(() => {
   windowTracker.start();
   metricsManager.startQuotaPolling(currentConfig.metrics.pollIntervalMinutes);
   restartMetricsRefreshTimer(currentConfig.metrics.metricsRefreshSeconds);
+  syncWellnessTimer();
+  syncReminderTimer();
+  // 启动后延迟 2 秒检查一次是否有刚到点或 30 分钟内错过的定时事件
+  setTimeout(() => pollScheduledReminders(), 2000);
+  // 监听 macOS 系统睡眠、锁屏、供电切换与热状态变化（零敏感权限）
+  powerMonitor.on("suspend", () => wellnessScheduler.onSystemAway());
+  powerMonitor.on("lock-screen", () => wellnessScheduler.onSystemAway());
+  powerMonitor.on("resume", () => {
+    // 掀盖唤醒但尚未解锁屏幕时继续保持暂停，等 unlock-screen 再恢复
+    const stillLocked =
+      typeof powerMonitor.getSystemIdleState === "function" &&
+      powerMonitor.getSystemIdleState(60) === "locked";
+    if (stillLocked) {
+      wellnessScheduler.onSystemAway();
+    } else {
+      wellnessScheduler.onSystemBack();
+      pollScheduledReminders();
+    }
+  });
+  powerMonitor.on("unlock-screen", () => {
+    wellnessScheduler.onSystemBack();
+    pollScheduledReminders();
+  });
+  powerMonitor.on("on-ac", () => {
+    cachedBatteryPercent = null;
+    wellnessScheduler.onPowerAC();
+  });
+  powerMonitor.on("on-battery", () => {
+    if (currentConfig.wellness?.enabled && currentConfig.wellness?.lowBatteryAlertEnabled !== false) {
+      lastBatteryCheckAt = 0;
+      refreshBatteryPercentAsync();
+    }
+  });
+  powerMonitor.on("thermal-state-change", () => {
+    if (currentConfig.wellness?.enabled && currentConfig.wellness?.thermalAlertEnabled !== false) {
+      maybeEmitWellnessReminder(false);
+    }
+  });
   // 延迟异步预热全量 transcript 缓存与官方模型列表，确保主窗口秒开零阻塞
   setTimeout(() => {
     void statsStore.scanTranscriptsAsync(false).then(() => {

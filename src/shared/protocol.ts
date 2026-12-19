@@ -218,6 +218,97 @@ export interface AccountProfile {
   source: string;
 }
 
+/** 健康关怀提醒触发模式（focus=智能连续专注感知 / interval=固定间隔定时） */
+export type WellnessReminderMode = "focus" | "interval";
+
+/** 健康关怀提醒主题 */
+export type WellnessTopic = "water" | "stretch" | "eyes" | "restroom";
+
+/** 健康关怀具体场景（包含 4 大主题、系统低电量/发热关怀与定时事件小闹钟） */
+export type WellnessScene = WellnessTopic | "battery" | "thermal" | "alarm";
+
+/** 定时事件提醒重复周期 */
+export type ReminderRepeat = "none" | "daily" | "weekdays" | "weekly";
+
+/** 单条定时提醒事件（持久化于 ~/.antigravity-pet/reminders.json） */
+export interface ScheduledReminder {
+  id: string;
+  /** 提醒标题（如：产品周会 / 去拿快递） */
+  title: string;
+  /** 可选补充备注 */
+  note?: string;
+  /** 计划触发时间戳（ms） */
+  triggerAt: number;
+  /** 若用户点了「5 分钟后」暂缓，记录本次暂缓触发时间（不影响常规重复计划） */
+  snoozeAt?: number | null;
+  /** 重复周期 */
+  repeat: ReminderRepeat;
+  /** 是否启用提醒 */
+  enabled: boolean;
+  /** 是否已完成 */
+  completed: boolean;
+  /** 最近一次实际触发时间（ms） */
+  lastFiredAt?: number | null;
+  /** 创建时间（ms） */
+  createdAt: number;
+}
+
+/** 当前正展示在桌宠上方浮窗中的单条到点提醒载荷 */
+export interface ActiveReminderAlert {
+  id: string;
+  reminderId: string;
+  title: string;
+  note?: string;
+  /** 原定计划触发时间戳（ms） */
+  scheduledAt: number;
+  repeat: ReminderRepeat;
+  /** 若因合盖错过但在 30 分钟内补提，记录延迟分钟数 */
+  missedMinutes?: number;
+  /** 是否为用户点击「试看浮窗」触发的预览 */
+  isPreview?: boolean;
+  ts: number;
+}
+
+/** 定时事件提醒全局偏好配置 */
+export interface RemindersConfig {
+  /** 到点弹出浮窗时播放柔和系统提示音（默认开启） */
+  soundEnabled: boolean;
+}
+
+/** 单条免打扰时间段（HH:mm，支持跨午夜如 22:00 ~ 08:30） */
+export interface WellnessQuietRange {
+  start: string;
+  end: string;
+}
+
+/** 健康关怀与久坐喝水提醒配置 */
+export interface WellnessConfig {
+  /** 总开关（关闭后零定时器运行） */
+  enabled: boolean;
+  /** 触发模式（默认 focus：智能连续专注感知，不打断工作态） */
+  mode: WellnessReminderMode;
+  /** 提醒间隔（分钟，默认 45） */
+  intervalMinutes: number;
+  /** 启用的轮换关怀主题 */
+  topics: WellnessTopic[];
+  /** 启用全系统盯屏活跃度感知（通过 macOS 系统闲置时间，无需额外权限） */
+  systemIdleTracking: boolean;
+  /** 启用未插电低电量轻提醒（<= 20% 状态跃迁时触发一次） */
+  lowBatteryAlertEnabled: boolean;
+  /** 启用设备发热降频轻提醒（serious / critical 状态触发一次） */
+  thermalAlertEnabled: boolean;
+  /** 是否启用免打扰时段 */
+  quietHoursEnabled: boolean;
+  /** 自定义免打扰时段列表（支持多组时段增删，命中任意一条即静默） */
+  quietRanges: WellnessQuietRange[];
+  /** 旧版单时段开始时间（仅用于向后兼容迁移） */
+  quietStart?: string;
+  /** 旧版单时段结束时间（仅用于向后兼容迁移） */
+  quietEnd?: string;
+  /** 可选自定义提醒文案（多句用换行或 | 分隔，留空则使用内置文案） */
+  customMessages: string;
+}
+
 /** 伴侣轻量成长等级与拟人化情境提醒配置 */
 export interface GrowthConfig {
   /** 总开关：开启宠物成长等级与习惯称号 */
@@ -263,11 +354,17 @@ export interface CompanionGrowthSnapshot {
 
 /** 拟人化情境气泡单次推送载荷（不覆盖真实工作状态） */
 export interface PersonaBubblePayload {
-  kind: "levelup" | "title_change" | "low_quota" | "high_context";
+  kind: "levelup" | "title_change" | "low_quota" | "high_context" | "wellness";
   text: string;
   shortText: string;
-  animation?: "happy" | "levelup" | "title";
-  /** 是否为用户在主界面主动点击“试看特效”触发的预览 */
+  animation?: "happy" | "levelup" | "title" | "wellness";
+  /** 健康关怀场景标识（用于匹配对应动作编排与像素小道具特效） */
+  wellnessScene?: WellnessScene;
+  /** 是否允许用户轻点气泡回应（不点仍会在 durationMs 后自动淡出） */
+  interactive?: boolean;
+  /** 气泡自动淡出时长（ms，默认 4500） */
+  durationMs?: number;
+  /** 是否为用户在主界面主动点击“试看特效/试看提醒”触发的预览 */
   isPreview?: boolean;
   ts: number;
 }
@@ -280,6 +377,8 @@ export interface AppConfig {
   metrics: MetricsDisplayConfig;
   approval: ToolApprovalConfig;
   growth: GrowthConfig;
+  wellness: WellnessConfig;
+  reminders: RemindersConfig;
   ui: UiConfig;
   /** 按邮箱独立记忆的账号名称与套餐微调映射（键为小写邮箱） */
   accountOverrides?: Record<string, AccountProfileOverride>;

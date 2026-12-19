@@ -53,6 +53,7 @@ let latestState: PetStatePayload = {
 };
 let bubbleHideTimer: number | null = null;
 let lastBubbleKey = "";
+let activeWellnessInteractive = false;
 
 /**
  * 计算并更新气泡的水平锚点（紧贴宠物像素右侧）。
@@ -103,6 +104,20 @@ async function ensurePetLoaded(petId: string): Promise<void> {
 }
 
 /**
+ * 清除气泡的交互态与多行样式（确保普通状态气泡始终保持透明穿透）。
+ * @returns 无返回值
+ */
+function clearBubbleInteractiveMode(): void {
+  const wasInteractive = activeWellnessInteractive;
+  activeWellnessInteractive = false;
+  bubbleEl.classList.remove("interactive", "multiline");
+  bubbleEl.title = "";
+  if (wasInteractive) {
+    void bridge.setIgnoreMouseEvents("desktop", true);
+  }
+}
+
+/**
  * 展示像素风状态气泡，按配置时长自动隐藏。
  * @param payload 最新状态载荷
  * @param force 是否忽略去重强制展示（例如鼠标移入时）
@@ -110,9 +125,11 @@ async function ensurePetLoaded(petId: string): Promise<void> {
  */
 function showBubble(payload: PetStatePayload, force = false): void {
   if (!config || !config.desktopPet.bubbleEnabled) {
+    clearBubbleInteractiveMode();
     bubbleEl.classList.remove("visible");
     return;
   }
+  clearBubbleInteractiveMode();
   const text =
     config.desktopPet.showToolDetail && payload.detailText
       ? payload.detailText
@@ -159,28 +176,52 @@ function showBubble(payload: PetStatePayload, force = false): void {
 function handlePersonaBubble(payload: PersonaBubblePayload): void {
   if (!config) return;
   if (!payload.isPreview) {
-    if (!config.desktopPet.bubbleEnabled || !config.growth?.personaBubblesEnabled) {
-      return;
-    }
-    if ((payload.kind === "levelup" || payload.kind === "title_change") && !config.growth.enabled) {
-      return;
+    if (!config.desktopPet.bubbleEnabled) return;
+    if (payload.kind === "wellness") {
+      if (payload.wellnessScene !== "alarm" && !config.wellness?.enabled) return;
+    } else {
+      if (!config.growth?.personaBubblesEnabled) return;
+      if ((payload.kind === "levelup" || payload.kind === "title_change") && !config.growth.enabled) {
+        return;
+      }
     }
   }
   if (payload.animation === "levelup") {
     animator?.triggerLevelUpCelebration();
   } else if (payload.animation === "title") {
     animator?.triggerTitleUnlockCelebration();
+  } else if (payload.animation === "wellness") {
+    animator?.triggerWellnessReminder(payload.wellnessScene ?? "water");
   } else if (payload.animation === "happy") {
     animator?.setState("happy", false);
   }
-  const bubbleState: PetStateName =
-    payload.kind === "levelup" || payload.kind === "title_change"
-      ? "happy"
-      : payload.kind === "low_quota"
-        ? "blocked"
-        : "needs_input";
+  const wellnessSceneColors: Record<string, string> = {
+    water: "#38bdf8",
+    stretch: "#f59e0b",
+    eyes: "#10b981",
+    restroom: "#8b5cf6",
+    battery: "#f97316",
+    thermal: "#ef4444",
+    alarm: "#f59e0b",
+  };
+  const bubbleColor =
+    payload.kind === "wellness"
+      ? wellnessSceneColors[payload.wellnessScene ?? "water"] || "#38bdf8"
+      : payload.kind === "levelup" || payload.kind === "title_change"
+        ? STATE_COLORS.happy
+        : payload.kind === "low_quota"
+          ? STATE_COLORS.blocked
+          : STATE_COLORS.needs_input;
+
+  clearBubbleInteractiveMode();
   bubbleText.textContent = payload.text;
-  bubbleDot.style.background = STATE_COLORS[bubbleState] || "#5b7cfa";
+  bubbleDot.style.background = bubbleColor || "#5b7cfa";
+  bubbleEl.classList.add("multiline");
+  if (payload.interactive) {
+    activeWellnessInteractive = true;
+    bubbleEl.classList.add("interactive");
+    bubbleEl.title = "点击表示收到，不点也会自动淡出";
+  }
   positionBubble();
   lastBubbleKey = `persona:${payload.kind}:${payload.ts}`;
   bubbleEl.classList.add("visible");
@@ -189,12 +230,37 @@ function handlePersonaBubble(payload: PersonaBubblePayload): void {
     window.clearTimeout(bubbleHideTimer);
     bubbleHideTimer = null;
   }
+  const duration = payload.durationMs ?? (payload.kind === "wellness" ? 7500 : 4500);
   bubbleHideTimer = window.setTimeout(() => {
+    clearBubbleInteractiveMode();
     bubbleEl.classList.remove("visible");
     if (payload.animation === "happy" || payload.animation === "levelup") {
       animator?.setState(latestState.state, false);
     }
-  }, 4500);
+  }, duration);
+}
+
+/**
+ * 响应用户轻点健康关怀气泡或摸头确认，给出开心反馈并重置下一轮计时。
+ * @returns 无返回值
+ */
+function acknowledgeWellnessBubble(): void {
+  if (!activeWellnessInteractive) return;
+  clearBubbleInteractiveMode();
+  void bridge.acknowledgeWellness();
+  animator?.setState("happy", false);
+  bubbleText.textContent = "乖！等你回来 ♪";
+  bubbleDot.style.background = STATE_COLORS.happy;
+  positionBubble();
+  bubbleEl.classList.add("visible");
+  if (bubbleHideTimer) {
+    window.clearTimeout(bubbleHideTimer);
+    bubbleHideTimer = null;
+  }
+  bubbleHideTimer = window.setTimeout(() => {
+    bubbleEl.classList.remove("visible");
+    animator?.setState(latestState.state, false);
+  }, 2600);
 }
 
 /**
@@ -286,8 +352,12 @@ function bindInteractions(): void {
     }
     if (e.button !== 0) return;
 
-    // Alt/Option + 点击：摸头互动
+    // Alt/Option + 点击：摸头互动（若正在展示健康关怀提醒，顺便确认收到）
     if (e.altKey) {
+      if (activeWellnessInteractive) {
+        acknowledgeWellnessBubble();
+        return;
+      }
       animator?.setState("happy", false);
       showBubble({ ...latestState, state: "happy", detailText: "好开心 ♪" }, true);
       return;
@@ -348,6 +418,23 @@ function bindInteractions(): void {
     if (!dragging) {
       void bridge.setIgnoreMouseEvents("desktop", true);
     }
+  });
+
+  // 健康关怀可回应气泡：仅在 interactive 态下允许轻点回应，离开后立刻恢复桌面穿透
+  bubbleEl.addEventListener("mouseenter", () => {
+    if (activeWellnessInteractive) {
+      void bridge.setIgnoreMouseEvents("desktop", false);
+    }
+  });
+  bubbleEl.addEventListener("mouseleave", () => {
+    if (!dragging) {
+      void bridge.setIgnoreMouseEvents("desktop", true);
+    }
+  });
+  bubbleEl.addEventListener("click", (e) => {
+    if (!activeWellnessInteractive) return;
+    e.stopPropagation();
+    acknowledgeWellnessBubble();
   });
 
   window.addEventListener("blur", resetPointerState);

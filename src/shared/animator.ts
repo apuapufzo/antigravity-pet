@@ -2,20 +2,39 @@
  * Canvas 2D 像素精灵表帧动画播放器（支持 alt 交替行、once 一次性回落、摸头/休眠像素粒子）
  */
 
-import type { PetManifest, PetStateName, StateSpec } from "./protocol";
+import type { PetManifest, PetStateName, StateSpec, WellnessScene } from "./protocol";
 
-/** 像素粒子（用于摸头爱心、休眠 Zzz、思考星点、升级像素烟花彩纸与称号星光） */
+/** 像素粒子与道具类型 */
+type PixelParticleKind =
+  | "heart"
+  | "zzz"
+  | "spark"
+  | "confetti"
+  | "star"
+  | "droplet"
+  | "prop_cup"
+  | "prop_arrow_up"
+  | "prop_leaf"
+  | "prop_note"
+  | "puff"
+  | "prop_battery"
+  | "steam"
+  | "prop_alarm";
+
+/** 像素粒子（用于摸头爱心、休眠 Zzz、升级烟花、称号星光与 4 场景健康关怀像素道具） */
 interface PixelParticle {
   x: number;
   y: number;
   vx: number;
   vy: number;
   gravity?: number;
+  swayAmp?: number;
+  swayFreq?: number;
   color?: string;
   size?: number;
   life: number;
   maxLife: number;
-  kind: "heart" | "zzz" | "spark" | "confetti" | "star";
+  kind: PixelParticleKind;
 }
 
 /** 升级像素烟花与彩纸配色表 */
@@ -68,6 +87,8 @@ export class SpriteAnimator {
   private bounceOffset = 0;
   private bounceVelocity = 0;
   private secondHopTimer: number | null = null;
+  private tempPoseTimer: number | null = null;
+  private tempPoseRestoreState: PetStateName | null = null;
   private paused = false;
   private dirty = true;
   private lastDrawnRow = -1;
@@ -128,6 +149,13 @@ export class SpriteAnimator {
    * @returns 无返回值
    */
   setState(state: PetStateName, holding = false): void {
+    // 外部真实状态更新优先，立即取消任何临时关怀姿态回落定时
+    if (this.tempPoseTimer !== null) {
+      window.clearTimeout(this.tempPoseTimer);
+      this.tempPoseTimer = null;
+    }
+    this.tempPoseRestoreState = null;
+
     if (this.state !== state) {
       this.state = state;
       this.frame = 0;
@@ -255,6 +283,275 @@ export class SpriteAnimator {
   }
 
   /**
+   * 临时切换到关怀动作姿态并在指定时长后自动回落原状态（被外部 setState 打断时自动失效）。
+   * @param pose 目标临时姿态
+   * @param holdMs 维持毫秒数
+   * @returns 无返回值
+   */
+  private applyTemporaryPose(pose: PetStateName, holdMs: number): void {
+    if (!this.manifest) return;
+    if (!this.manifest.states[pose]) return;
+    if (this.tempPoseRestoreState === null) {
+      this.tempPoseRestoreState = this.state;
+    }
+    if (this.tempPoseTimer !== null) {
+      window.clearTimeout(this.tempPoseTimer);
+      this.tempPoseTimer = null;
+    }
+    this.state = pose;
+    this.frame = 0;
+    this.altPhase = 0;
+    this.finished = false;
+    this.holding = false;
+    this.stateStartedAt = performance.now();
+    this.tempPoseTimer = window.setTimeout(() => {
+      this.tempPoseTimer = null;
+      const restore = this.tempPoseRestoreState;
+      this.tempPoseRestoreState = null;
+      if (restore && !this.paused) {
+        this.state = restore;
+        this.frame = 0;
+        this.altPhase = 0;
+        this.finished = false;
+        this.stateStartedAt = performance.now();
+        this.dirty = true;
+        this.rescheduleImmediate();
+      }
+    }, holdMs);
+  }
+
+  /**
+   * 按不同关怀场景触发专属动作编排与像素道具/粒子特效（兼容全部内置与自定义宠物）。
+   * @param scene 关怀场景（water / stretch / eyes / restroom / battery / thermal）
+   * @returns 无返回值
+   */
+  triggerWellnessReminder(scene: WellnessScene = "water"): void {
+    if (!this.manifest) return;
+    if (this.secondHopTimer !== null) {
+      window.clearTimeout(this.secondHopTimer);
+      this.secondHopTimer = null;
+    }
+    const [fw, fh] = this.manifest.frame;
+
+    if (scene === "water") {
+      // 喝水：招手动作 + 像素玻璃水杯 + 浅蓝水滴上飘
+      this.applyTemporaryPose("ready", 2400);
+      this.bounceVelocity = -4.6;
+      this.particles.push({
+        x: fw * 0.68,
+        y: fh * 0.24,
+        vx: 0,
+        vy: -0.06,
+        swayAmp: 0.22,
+        swayFreq: 0.005,
+        life: 0,
+        maxLife: 2400,
+        kind: "prop_cup",
+      });
+      for (let i = 0; i < 6; i++) {
+        this.particles.push({
+          x: fw * (0.2 + Math.random() * 0.52),
+          y: fh * (0.16 + Math.random() * 0.28),
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: -0.45 - Math.random() * 0.42,
+          color: i % 2 === 0 ? "#38bdf8" : "#60a5fa",
+          life: 0,
+          maxLife: 1350 + Math.random() * 450,
+          kind: "droplet",
+        });
+      }
+    } else if (scene === "stretch") {
+      // 起身活动：欢呼双连跳伸展 + 像素向上拉伸箭头 + 活力橙金星光
+      this.applyTemporaryPose("happy", 2400);
+      this.bounceVelocity = -6.0;
+      const arrowXs = [fw * 0.14, fw * 0.74];
+      for (const ax of arrowXs) {
+        this.particles.push({
+          x: ax,
+          y: fh * 0.46,
+          vx: 0,
+          vy: -0.42,
+          color: "#f59e0b",
+          life: 0,
+          maxLife: 1850,
+          kind: "prop_arrow_up",
+        });
+      }
+      for (let i = 0; i < 6; i++) {
+        this.particles.push({
+          x: fw * (0.2 + Math.random() * 0.6),
+          y: fh * (0.2 + Math.random() * 0.26),
+          vx: (Math.random() - 0.5) * 0.5,
+          vy: -0.52 - Math.random() * 0.45,
+          color: i % 2 === 0 ? "#fb923c" : "#fbbf24",
+          life: 0,
+          maxLife: 1300 + Math.random() * 450,
+          kind: "star",
+        });
+      }
+      this.secondHopTimer = window.setTimeout(() => {
+        this.secondHopTimer = null;
+        if (!this.paused) {
+          this.bounceVelocity = -5.2;
+          this.dirty = true;
+          this.rescheduleImmediate();
+        }
+      }, 350);
+    } else if (scene === "eyes") {
+      // 远眺护眼：思考远望姿态 + 飘曳像素嫩绿树叶 + 清新翠绿星光
+      this.applyTemporaryPose("thinking", 2500);
+      this.bounceVelocity = -3.4;
+      for (let i = 0; i < 3; i++) {
+        this.particles.push({
+          x: fw * (0.18 + i * 0.28),
+          y: fh * (0.12 + (i % 2) * 0.1),
+          vx: (i % 2 === 0 ? 1 : -1) * 0.12,
+          vy: 0.16 + Math.random() * 0.12,
+          swayAmp: 0.42,
+          swayFreq: 0.006,
+          color: i % 2 === 0 ? "#10b981" : "#34d399",
+          life: 0,
+          maxLife: 2200 + i * 200,
+          kind: "prop_leaf",
+        });
+      }
+      for (let i = 0; i < 5; i++) {
+        this.particles.push({
+          x: fw * (0.2 + Math.random() * 0.6),
+          y: fh * (0.16 + Math.random() * 0.24),
+          vx: (Math.random() - 0.5) * 0.3,
+          vy: -0.35 - Math.random() * 0.3,
+          color: i % 2 === 0 ? "#34d399" : "#6ee7b7",
+          life: 0,
+          maxLife: 1400 + Math.random() * 400,
+          kind: "star",
+        });
+      }
+    } else if (scene === "restroom") {
+      // 去趟洗手间：欢快小跑踏步 + 脚边像素烟尘 + 头顶轻快音符
+      this.applyTemporaryPose("running", 2400);
+      this.bounceVelocity = -4.2;
+      for (let i = 0; i < 3; i++) {
+        this.particles.push({
+          x: fw * (0.22 + i * 0.24),
+          y: fh * (0.14 + (i % 2) * 0.1),
+          vx: (i - 1) * 0.18,
+          vy: -0.35 - Math.random() * 0.2,
+          swayAmp: 0.25,
+          swayFreq: 0.006,
+          color: i % 2 === 0 ? "#8b5cf6" : "#38bdf8",
+          life: 0,
+          maxLife: 1950 + i * 180,
+          kind: "prop_note",
+        });
+      }
+      for (let i = 0; i < 5; i++) {
+        this.particles.push({
+          x: fw * (0.18 + Math.random() * 0.35),
+          y: fh * (0.72 + Math.random() * 0.12),
+          vx: -0.45 - Math.random() * 0.35,
+          vy: -0.18 - Math.random() * 0.16,
+          color: "#cbd5e1",
+          life: 0,
+          maxLife: 900 + Math.random() * 350,
+          kind: "puff",
+        });
+      }
+      this.secondHopTimer = window.setTimeout(() => {
+        this.secondHopTimer = null;
+        if (!this.paused) {
+          this.bounceVelocity = -3.6;
+          this.dirty = true;
+          this.rescheduleImmediate();
+        }
+      }, 420);
+    } else if (scene === "battery") {
+      // 低电量提醒：翘首提醒姿态 + 闪烁像素低电电池 + 警示橙光
+      this.applyTemporaryPose("needs_input", 2500);
+      this.bounceVelocity = -4.2;
+      this.particles.push({
+        x: fw * 0.64,
+        y: fh * 0.2,
+        vx: 0,
+        vy: -0.05,
+        swayAmp: 0.15,
+        swayFreq: 0.005,
+        life: 0,
+        maxLife: 2500,
+        kind: "prop_battery",
+      });
+      for (let i = 0; i < 4; i++) {
+        this.particles.push({
+          x: fw * (0.24 + Math.random() * 0.45),
+          y: fh * (0.18 + Math.random() * 0.22),
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: -0.42 - Math.random() * 0.3,
+          color: i % 2 === 0 ? "#f97316" : "#ef4444",
+          life: 0,
+          maxLife: 1300 + Math.random() * 350,
+          kind: "star",
+        });
+      }
+    } else if (scene === "alarm") {
+      // 定时事件到点提醒：热情招手 + 双连高跳 + 左右晃动像素双铃小闹钟 + 金色响铃声波星光
+      this.applyTemporaryPose("ready", 2800);
+      this.bounceVelocity = -5.8;
+      this.particles.push({
+        x: fw * 0.64,
+        y: fh * 0.16,
+        vx: 0,
+        vy: -0.04,
+        swayAmp: 1.05,
+        swayFreq: 0.042,
+        life: 0,
+        maxLife: 2800,
+        kind: "prop_alarm",
+      });
+      for (let i = 0; i < 6; i++) {
+        this.particles.push({
+          x: fw * (0.2 + Math.random() * 0.6),
+          y: fh * (0.14 + Math.random() * 0.24),
+          vx: (Math.random() - 0.5) * 0.55,
+          vy: -0.48 - Math.random() * 0.42,
+          color: i % 2 === 0 ? "#fbbf24" : "#f59e0b",
+          life: 0,
+          maxLife: 1500 + Math.random() * 450,
+          kind: "star",
+        });
+      }
+      this.secondHopTimer = window.setTimeout(() => {
+        this.secondHopTimer = null;
+        if (!this.paused) {
+          this.bounceVelocity = -5.0;
+          this.dirty = true;
+          this.rescheduleImmediate();
+        }
+      }, 340);
+    } else {
+      // 设备过热提醒：翘首提醒姿态 + 像素蜿蜒热浪蒸汽
+      this.applyTemporaryPose("needs_input", 2500);
+      this.bounceVelocity = -4.0;
+      for (let i = 0; i < 5; i++) {
+        this.particles.push({
+          x: fw * (0.24 + i * 0.13),
+          y: fh * (0.24 + (i % 2) * 0.08),
+          vx: 0,
+          vy: -0.32 - Math.random() * 0.18,
+          swayAmp: 0.38,
+          swayFreq: 0.008,
+          color: i % 2 === 0 ? "#f97316" : "#fb7185",
+          life: 0,
+          maxLife: 1850 + Math.random() * 400,
+          kind: "steam",
+        });
+      }
+    }
+
+    this.dirty = true;
+    this.rescheduleImmediate();
+  }
+
+  /**
    * 暂停渲染循环（页面不可见或切换至其他 Tab 时调用以释放 GPU）。
    * @returns 无返回值
    */
@@ -263,6 +560,10 @@ export class SpriteAnimator {
     if (this.secondHopTimer !== null) {
       window.clearTimeout(this.secondHopTimer);
       this.secondHopTimer = null;
+    }
+    if (this.tempPoseTimer !== null) {
+      window.clearTimeout(this.tempPoseTimer);
+      this.tempPoseTimer = null;
     }
     if (this.timerId !== null) {
       window.clearTimeout(this.timerId);
@@ -356,6 +657,10 @@ export class SpriteAnimator {
       window.clearTimeout(this.secondHopTimer);
       this.secondHopTimer = null;
     }
+    if (this.tempPoseTimer !== null) {
+      window.clearTimeout(this.tempPoseTimer);
+      this.tempPoseTimer = null;
+    }
     if (this.timerId !== null) {
       window.clearTimeout(this.timerId);
       this.timerId = null;
@@ -407,6 +712,9 @@ export class SpriteAnimator {
           p.vx *= Math.pow(0.985, step);
         }
         p.x += p.vx * step;
+        if (p.swayAmp && p.swayFreq) {
+          p.x += Math.sin(p.life * p.swayFreq) * p.swayAmp * step;
+        }
         p.y += p.vy * step;
         if (p.life >= p.maxLife) {
           this.particles.splice(i, 1);
@@ -463,7 +771,7 @@ export class SpriteAnimator {
       return 24;
     }
     if (this.particles.length > 0) {
-      const hasDynamicFx = this.particles.some((p) => p.kind === "confetti" || p.kind === "star");
+      const hasDynamicFx = this.particles.some((p) => p.kind !== "zzz" && p.kind !== "heart");
       return hasDynamicFx ? 33 : Math.min(100, Math.max(50, Math.round(intervalMs)));
     }
     if (this.finished) {
@@ -543,6 +851,129 @@ export class SpriteAnimator {
           ctx.fillRect(x + u, y, u, u * 3);
           ctx.fillRect(x, y + u, u * 3, u);
         }
+      } else if (p.kind === "droplet") {
+        // 清爽像素水滴（顶部尖、底部圆润带白色高光）
+        ctx.fillStyle = p.color || "#38bdf8";
+        const u = pxUnit;
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillRect(x + u, y, u, u);
+        ctx.fillRect(x, y + u, u * 3, u * 2);
+        ctx.fillRect(x + u, y + u * 3, u, u);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+        ctx.fillRect(x + u, y + u, Math.max(1, Math.floor(u * 0.7)), Math.max(1, Math.floor(u * 0.7)));
+      } else if (p.kind === "prop_cup") {
+        // 像素玻璃水杯（杯壁 + 浅蓝水位 + 玻璃反光）
+        const u = Math.max(2, Math.round(pxUnit * 0.9));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(x, y, u * 6, u);
+        ctx.fillRect(x, y + u, u, u * 6);
+        ctx.fillRect(x + u * 5, y + u, u, u * 6);
+        ctx.fillRect(x + u, y + u * 6, u * 4, u);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.86)";
+        ctx.fillRect(x + u, y + u, u * 4, u * 5);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillRect(x + u, y + u * 3, u * 4, u * 3);
+        ctx.fillStyle = "#7dd3fc";
+        ctx.fillRect(x + u, y + u * 3, u * 4, u);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.fillRect(x + u * 2, y + u * 2, u, u * 3);
+      } else if (p.kind === "prop_arrow_up") {
+        // 像素向上拉伸箭头（起身伸展活力图标）
+        const u = Math.max(2, Math.round(pxUnit * 0.9));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillStyle = p.color || "#f59e0b";
+        ctx.fillRect(x + u * 2, y, u, u);
+        ctx.fillRect(x + u, y + u, u * 3, u);
+        ctx.fillRect(x, y + u * 2, u * 5, u);
+        ctx.fillRect(x + u * 2, y + u * 3, u, u * 3);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.68)";
+        ctx.fillRect(x + u * 2, y + u, u, u);
+      } else if (p.kind === "prop_leaf") {
+        // 像素护眼嫩绿树叶（带浅绿叶脉）
+        const u = Math.max(2, Math.round(pxUnit * 0.9));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillStyle = p.color || "#10b981";
+        ctx.fillRect(x + u * 2, y, u * 2, u);
+        ctx.fillRect(x + u, y + u, u * 4, u * 2);
+        ctx.fillRect(x, y + u * 2, u * 4, u * 2);
+        ctx.fillRect(x, y + u * 4, u * 2, u);
+        ctx.fillStyle = "#a7f3d0";
+        ctx.fillRect(x + u, y + u * 3, u, u);
+        ctx.fillRect(x + u * 2, y + u * 2, u, u);
+      } else if (p.kind === "prop_note") {
+        // 像素轻快音符（去洗手间放松溜达感）
+        const u = Math.max(2, Math.round(pxUnit * 0.85));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillStyle = p.color || "#8b5cf6";
+        ctx.fillRect(x + u * 2, y, u * 3, u);
+        ctx.fillRect(x + u * 2, y + u, u, u * 4);
+        ctx.fillRect(x + u * 4, y + u, u, u * 3);
+        ctx.fillRect(x, y + u * 4, u * 3, u * 2);
+        ctx.fillRect(x + u * 3, y + u * 3, u * 2, u * 2);
+      } else if (p.kind === "puff") {
+        // 脚边小跑像素烟尘团
+        const u = Math.max(2, Math.round(pxUnit * 0.85));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillStyle = p.color || "#cbd5e1";
+        ctx.fillRect(x + u, y, u * 2, u);
+        ctx.fillRect(x, y + u, u * 4, u * 2);
+        ctx.fillRect(x + u, y + u * 3, u * 2, u);
+      } else if (p.kind === "prop_battery") {
+        // 像素低电量警示电池（红格闪烁）
+        const u = Math.max(2, Math.round(pxUnit * 0.85));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        const blink = Math.floor(p.life / 260) % 2 === 0;
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(x, y, u * 7, u * 4);
+        ctx.fillRect(x + u * 7, y + u, u, u * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.fillRect(x + u, y + u, u * 5, u * 2);
+        ctx.fillStyle = blink ? "#ef4444" : "#f97316";
+        ctx.fillRect(x + u, y + u, u * 2, u * 2);
+      } else if (p.kind === "steam") {
+        // 像素蜿蜒热浪蒸汽
+        const u = Math.max(2, Math.round(pxUnit * 0.8));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        ctx.fillStyle = p.color || "#f97316";
+        ctx.fillRect(x + u, y, u, u);
+        ctx.fillRect(x, y + u, u, u);
+        ctx.fillRect(x + u, y + u * 2, u, u);
+        ctx.fillRect(x, y + u * 3, u, u);
+      } else if (p.kind === "prop_alarm") {
+        // 像素双铃小闹钟（响铃晃动 + 顶部双铃铛 + 白色表盘与时针分针）
+        const u = Math.max(2, Math.round(pxUnit * 0.85));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        // 顶部左右双铃铛
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(x, y, u * 2, u * 2);
+        ctx.fillRect(x + u * 5, y, u * 2, u * 2);
+        // 红色/橙金表壳外框
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(x + u, y + u, u * 5, u * 6);
+        ctx.fillRect(x, y + u * 2, u * 7, u * 4);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(x + u, y + u * 2, u * 5, u * 4);
+        // 白色表盘
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x + u * 2, y + u * 2, u * 3, u * 3);
+        // 指针
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(x + u * 3, y + u * 2, u, u * 2);
+        ctx.fillRect(x + u * 3, y + u * 3, u * 2, u);
+        // 底部双小脚
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(x + u, y + u * 6, u, u);
+        ctx.fillRect(x + u * 5, y + u * 6, u, u);
       } else if (p.kind === "zzz") {
         ctx.fillStyle = "#9333ea";
         ctx.font = `700 ${Math.max(12, Math.round(fw * 0.14))}px "SF Mono", monospace`;

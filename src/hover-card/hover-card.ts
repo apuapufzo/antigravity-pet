@@ -250,7 +250,7 @@ function render(force = false): void {
 }
 
 document.getElementById("btn-host")?.addEventListener("click", () => {
-  void bridge.activateHost(petState?.client);
+  void bridge.activateHost();
 });
 document.getElementById("btn-refresh")?.addEventListener("click", () => {
   void bridge.refreshQuota();

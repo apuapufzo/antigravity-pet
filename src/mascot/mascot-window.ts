@@ -135,6 +135,8 @@ function bindInteractions(): void {
   let winStartY = 0;
   let lastTargetX = 0;
   let lastTargetY = 0;
+  let lastPlainClickAt = 0;
+  const DOUBLE_CLICK_WINDOW_MS = 300;
 
   /** 重置拖拽状态，避免跨窗失焦导致后续点击无响应 */
   const resetPointerState = (): void => {
@@ -142,6 +144,7 @@ function bindInteractions(): void {
     pointerDown = false;
     posReady = false;
     dragging = false;
+    lastPlainClickAt = 0;
     if (wasDragging) {
       void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
       void bridge.setIgnoreMouseEvents("mascot", true);
@@ -187,22 +190,44 @@ function bindInteractions(): void {
     posReady = false;
     if (dragging) {
       dragging = false;
+      lastPlainClickAt = 0;
       void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
       return;
     }
     if (e.button !== 0) return;
 
     if (e.altKey) {
+      lastPlainClickAt = 0;
       animator?.setState("happy", false);
       renderBubble({ ...latestState, state: "happy", detailText: "开心 ♪" }, true);
       return;
     }
     if (e.shiftKey) {
+      lastPlainClickAt = 0;
       void bridge.cyclePetSkin("mascot");
       return;
     }
+
+    // 开启「单击弹出指标浮卡」时保持零延迟直接开关浮卡
+    if (config?.promptMascot.hoverCardEnabled) {
+      lastPlainClickAt = 0;
+      animator?.triggerBounce();
+      void bridge.toggleInfoCard("mascot");
+      return;
+    }
+
+    // 未开启指标浮卡时：首击立即轻跳，300ms 内二次点击无缝升级为「摸头开心互动」彩蛋（零等待延迟）
+    const now = Date.now();
+    if (now - lastPlainClickAt <= DOUBLE_CLICK_WINDOW_MS) {
+      lastPlainClickAt = 0;
+      animator?.setState("happy", false);
+      animator?.spawnBurst("heart", 5);
+      animator?.triggerBounce();
+      renderBubble({ ...latestState, state: "happy", detailText: "摸摸头 ♪" }, true);
+      return;
+    }
+    lastPlainClickAt = now;
     animator?.triggerBounce();
-    void bridge.toggleInfoCard("mascot");
   });
 
   canvas.addEventListener("contextmenu", (e) => {
@@ -248,27 +273,43 @@ async function bootstrap(): Promise<void> {
   bridge.onPersonaBubble((payload: PersonaBubblePayload) => {
     if (!config || config.desktopPet.visible) return;
     if (!payload.isPreview) {
-      if (!config.promptMascot.bubbleEnabled || !config.growth?.personaBubblesEnabled) {
-        return;
-      }
-      if ((payload.kind === "levelup" || payload.kind === "title_change") && !config.growth.enabled) {
-        return;
+      if (!config.promptMascot.bubbleEnabled) return;
+      if (payload.kind === "wellness") {
+        if (payload.wellnessScene !== "alarm" && !config.wellness?.enabled) return;
+      } else {
+        if (!config.growth?.personaBubblesEnabled) return;
+        if ((payload.kind === "levelup" || payload.kind === "title_change") && !config.growth.enabled) {
+          return;
+        }
       }
     }
     if (payload.animation === "levelup") {
       animator?.triggerLevelUpCelebration();
     } else if (payload.animation === "title") {
       animator?.triggerTitleUnlockCelebration();
+    } else if (payload.animation === "wellness") {
+      animator?.triggerWellnessReminder(payload.wellnessScene ?? "water");
     } else if (payload.animation === "happy") {
       animator?.setState("happy", false);
     }
+    const wellnessSceneColors: Record<string, string> = {
+      water: "#38bdf8",
+      stretch: "#f59e0b",
+      eyes: "#10b981",
+      restroom: "#8b5cf6",
+      battery: "#f97316",
+      thermal: "#ef4444",
+      alarm: "#f59e0b",
+    };
     textEl.textContent = payload.shortText;
     dotEl.style.background =
-      payload.kind === "levelup" || payload.kind === "title_change"
-        ? STATE_COLORS.happy
-        : payload.kind === "low_quota"
-          ? STATE_COLORS.blocked
-          : STATE_COLORS.needs_input;
+      payload.kind === "wellness"
+        ? wellnessSceneColors[payload.wellnessScene ?? "water"] || "#38bdf8"
+        : payload.kind === "levelup" || payload.kind === "title_change"
+          ? STATE_COLORS.happy
+          : payload.kind === "low_quota"
+            ? STATE_COLORS.blocked
+            : STATE_COLORS.needs_input;
     positionBubble();
     bubbleEl.classList.add("visible");
     if (hideTimer) window.clearTimeout(hideTimer);
@@ -277,7 +318,7 @@ async function bootstrap(): Promise<void> {
       if (payload.animation === "happy" || payload.animation === "levelup") {
         animator?.setState(latestState.state, false);
       }
-    }, 3600);
+    }, Math.min(payload.durationMs ?? 3600, 5000));
   });
 
   bridge.onConfigUpdate(async (nextCfg) => {

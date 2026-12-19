@@ -58,6 +58,30 @@
         opacity: 1;
         transform: translateX(0);
       }
+      .state-bubble.multiline {
+        white-space: normal;
+        line-height: 1.38;
+        max-width: 202px;
+        padding: 6px 10px;
+        align-items: flex-start;
+      }
+      .state-bubble.multiline .bubble-dot {
+        margin-top: 3px;
+      }
+      .state-bubble.interactive {
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      .state-bubble.interactive:hover {
+        background: #f0f6ff;
+        border-color: #2563eb;
+      }
+      .state-bubble.interactive:hover::before {
+        background: #f0f6ff;
+      }
+      .state-bubble.interactive:hover::after {
+        background: #2563eb;
+      }
       .state-bubble::before,
       .state-bubble::after {
         content: "";

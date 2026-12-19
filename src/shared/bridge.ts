@@ -4,6 +4,7 @@
 
 import type {
   AccountProfile,
+  ActiveReminderAlert,
   AppConfig,
   AttentionDecision,
   AvailableModelItem,
@@ -20,9 +21,12 @@ import type {
   PersonaBubblePayload,
   PetLibraryItem,
   PetStatePayload,
+  ReminderRepeat,
+  ScheduledReminder,
   SessionSnapshot,
   StatsWindowKey,
   UsageStatsSnapshot,
+  WellnessScene,
 } from "./protocol";
 
 export interface AgyPetAPI {
@@ -41,6 +45,28 @@ export interface AgyPetAPI {
   refreshQuota: () => Promise<MetricsSnapshot>;
   getGrowth: () => Promise<CompanionGrowthSnapshot>;
   previewGrowthEffect: (kind: "levelup" | "title_change") => Promise<void>;
+  previewWellnessReminder: () => Promise<{ scene: WellnessScene; text: string; shortText: string }>;
+  acknowledgeWellness: () => Promise<void>;
+  listReminders: () => Promise<ScheduledReminder[]>;
+  addReminder: (input: {
+    title: string;
+    note?: string;
+    triggerAt: number;
+    repeat?: ReminderRepeat;
+  }) => Promise<ScheduledReminder[]>;
+  updateReminder: (
+    id: string,
+    patch: Partial<
+      Pick<ScheduledReminder, "title" | "note" | "triggerAt" | "repeat" | "enabled" | "completed">
+    >,
+  ) => Promise<ScheduledReminder[]>;
+  deleteReminder: (id: string) => Promise<ScheduledReminder[]>;
+  clearCompletedReminders: () => Promise<ScheduledReminder[]>;
+  getActiveReminderAlerts: () => Promise<ActiveReminderAlert[]>;
+  dismissReminderAlert: (alertId: string) => Promise<void>;
+  snoozeReminderAlert: (alertId: string, minutes?: number) => Promise<void>;
+  previewReminderAlert: () => Promise<void>;
+  resizeReminderWindow: (height: number) => Promise<void>;
   getRecentCalls: (limit?: number) => Promise<CallHistoryEntry[]>;
   refreshRecentCalls: () => Promise<CallHistoryEntry[]>;
   getUsageStats: (window: StatsWindowKey, forceRescan?: boolean) => Promise<UsageStatsSnapshot>;
@@ -96,6 +122,8 @@ export interface AgyPetAPI {
   onSessionsUpdate: (cb: (sessions: SessionSnapshot[]) => void) => () => void;
   onCallsUpdate: (cb: (calls: CallHistoryEntry[]) => void) => () => void;
   onAttentionUpdate: (cb: (payload: PendingAttentionPayload | null) => void) => () => void;
+  onRemindersUpdate: (cb: (items: ScheduledReminder[]) => void) => () => void;
+  onReminderAlertsUpdate: (cb: (alerts: ActiveReminderAlert[]) => void) => () => void;
   onSwitchTab: (cb: (tab: string) => void) => () => void;
 }
 
