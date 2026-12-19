@@ -26,6 +26,7 @@ import type {
   ScheduledReminder,
   SessionSnapshot,
   TrackerSnapshot,
+  UpdateStatusSnapshot,
 } from "../src/shared/protocol";
 import { computeMascotPosition, selectTrackedHostWindow } from "./window-tracker";
 
@@ -1053,7 +1054,8 @@ export class WindowManager {
       | "attention:updated"
       | "reminders:updated"
       | "reminders:alerts-updated"
-      | "calls:updated",
+      | "calls:updated"
+      | "update:status",
     payload:
       | PetStatePayload
       | PersonaBubblePayload
@@ -1065,6 +1067,7 @@ export class WindowManager {
       | ScheduledReminder[]
       | ActiveReminderAlert[]
       | CallHistoryEntry[]
+      | UpdateStatusSnapshot
       | null,
   ): void {
     const all = [

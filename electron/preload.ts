@@ -27,6 +27,7 @@ import type {
   ScheduledReminder,
   SessionSnapshot,
   StatsWindowKey,
+  UpdateStatusSnapshot,
   UsageStatsSnapshot,
 } from "../src/shared/protocol";
 
@@ -163,6 +164,18 @@ const agyPetAPI = {
   setIgnoreMouseEvents: (kind: "desktop" | "mascot", ignore: boolean): Promise<void> =>
     ipcRenderer.invoke("pet:ignore-mouse", { kind, ignore }),
 
+  // ── 应用版本更新（混合方案 A + B） ─────────────────────────
+  getUpdateStatus: (): Promise<UpdateStatusSnapshot> => ipcRenderer.invoke("update:get-status"),
+  checkForUpdates: (): Promise<UpdateStatusSnapshot> => ipcRenderer.invoke("update:check"),
+  downloadUpdateDmg: (): Promise<UpdateStatusSnapshot> => ipcRenderer.invoke("update:download"),
+  cancelUpdateDownload: (): Promise<UpdateStatusSnapshot> =>
+    ipcRenderer.invoke("update:cancel-download"),
+  openDownloadedUpdateDmg: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("update:open-dmg"),
+  openUpdateReleasePage: (): Promise<void> => ipcRenderer.invoke("update:open-release"),
+  ignoreUpdateVersion: (version: string): Promise<UpdateStatusSnapshot> =>
+    ipcRenderer.invoke("update:ignore-version", version),
+
   // ── 主进程推送事件订阅 ────────────────────────────────────
   onStateUpdate: (cb: (payload: PetStatePayload) => void) => subscribe("pet:state", cb),
   onPersonaBubble: (cb: (payload: PersonaBubblePayload) => void) =>
@@ -178,6 +191,8 @@ const agyPetAPI = {
     subscribe("reminders:updated", cb),
   onReminderAlertsUpdate: (cb: (alerts: ActiveReminderAlert[]) => void) =>
     subscribe("reminders:alerts-updated", cb),
+  onUpdateStatus: (cb: (status: UpdateStatusSnapshot) => void) =>
+    subscribe("update:status", cb),
   onSwitchTab: (cb: (tab: string) => void) => subscribe("main:switch-tab", cb),
 };
 

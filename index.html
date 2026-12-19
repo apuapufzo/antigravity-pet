@@ -15,8 +15,16 @@
       <!-- 侧边栏导航 -->
       <aside class="sidebar">
         <div class="sidebar-glow"></div>
+        <button type="button" id="sidebar-update-btn" class="sidebar-update-btn" hidden>
+          <span class="su-dot" aria-hidden="true"></span>
+          <span class="su-label" id="sidebar-update-label">发现新版本</span>
+          <span class="su-arrow" aria-hidden="true">↗</span>
+        </button>
         <div class="brand">
-          <img class="brand-icon-img" src="./brand-icon.png" alt="Antigravity Pet" />
+          <button type="button" id="brand-icon-btn" class="brand-icon-btn" title="点点看 ♪">
+            <img class="brand-icon-img" src="./brand-icon.png" alt="Antigravity Pet" />
+            <span id="brand-combo-badge" class="brand-combo-badge" hidden></span>
+          </button>
           <div>
             <div class="brand-name">Antigravity Pet</div>
             <div class="brand-sub">双形态像素伴侣</div>
@@ -120,7 +128,7 @@
                 <path fill="currentColor" d="M6 1h4v2H6zM6 13h4v2H6zM1 6h2v4H1zM13 6h2v4h-2zM3 3h2v2H3zM11 3h2v2h-2zM3 11h2v2H3zM11 11h2v2h-2zM4 4h8v8H4z"/>
                 <rect x="6" y="6" width="4" height="4" fill="var(--icon-eye, #fff)"/>
               </svg>
-              <span>主界面设置</span>
+              <span>应用设置</span>
             </span>
             <span class="ss-badge" id="sidebar-theme-label">跟随系统</span>
           </button>
@@ -1063,12 +1071,12 @@
           </div>
         </section>
 
-        <!-- 6. 主界面外观与背景设置（参考牛码皮肤、智能取色与透明度调节） -->
+        <!-- 6. 应用设置（外观、背景皮肤、透明度与版本更新） -->
         <section id="tab-settings" class="tab-pane">
           <div class="page-header">
             <div>
-              <h2>主界面设置</h2>
-              <p class="page-subtitle">自定义浅色/深色外观、主题强调色、壁纸智能取色以及面板与窗口透明度</p>
+              <h2>应用设置</h2>
+              <p class="page-subtitle">自定义外观风格、主题强调色、壁纸透明度与应用版本更新检查</p>
             </div>
             <button id="btn-reset-ui-theme" class="btn-secondary">恢复默认外观</button>
           </div>
@@ -1275,6 +1283,36 @@
                 </div>
               </div>
             </div>
+
+            <!-- 4. 应用版本与更新（混合方案 A + B） -->
+            <div class="glass-card update-settings-card">
+              <div class="card-head-row" style="margin-bottom:10px;">
+                <div class="update-title-inline">
+                  <h3 class="section-h3" style="margin:0;">应用版本与更新</h3>
+                  <span class="version-pill" id="ui-app-version">v1.0.2</span>
+                </div>
+                <button type="button" class="link-btn update-manual-link" id="btn-manual-download-release" title="打开 GitHub Releases 页面手动下载">前往 Releases 手动下载 ↗</button>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>启动时自动检查新版本</label>
+                  <p class="hint">仅请求 GitHub Releases 公开只读接口（12 小时冷却 + ETag 缓存）；发现新版本时在左上角提示，支持跳转下载或应用内直接下载 DMG 挂载安装</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="ui-update-auto-check" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="update-check-bar">
+                <div class="update-status-col">
+                  <span class="update-status-text" id="ui-update-status-text">启动时将自动静默检查新版本</span>
+                  <button type="button" class="link-btn update-fallback-link" id="btn-error-manual-download" hidden>访问受限？点此前往 GitHub 手动下载 ↗</button>
+                </div>
+                <div class="update-check-actions">
+                  <button type="button" class="btn-secondary mini-action-btn" id="btn-open-update-modal" hidden>查看新版本</button>
+                  <button type="button" class="btn-secondary mini-action-btn" id="btn-check-update">立即检查更新</button>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </main>
@@ -1302,6 +1340,49 @@
         <div class="qa-editor-right">
           <button type="button" id="qa-edit-cancel" class="btn-secondary qa-mini-btn">取消</button>
           <button type="button" id="qa-edit-save" class="btn-primary qa-mini-btn">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 发现新版本 / 应用内下载 DMG 弹窗 -->
+    <div class="upd-backdrop" id="upd-backdrop" hidden>
+      <div class="upd-modal" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+        <div class="upd-head">
+          <div class="upd-head-left">
+            <span class="upd-badge-icon" aria-hidden="true">✦</span>
+            <div>
+              <div class="upd-title" id="upd-title">发现新版本</div>
+              <div class="upd-meta" id="upd-meta">当前 v1.0.2 → 最新版本</div>
+            </div>
+          </div>
+          <button type="button" class="upd-close-btn" id="upd-btn-close" title="关闭 (Esc)">×</button>
+        </div>
+
+        <div class="upd-notes-box">
+          <div class="upd-notes-head">
+            <span>更新内容</span>
+            <span class="upd-pub-date" id="upd-pub-date"></span>
+          </div>
+          <div class="upd-notes-body" id="upd-notes-body"></div>
+        </div>
+
+        <div class="upd-dl-box" id="upd-dl-box" hidden>
+          <div class="upd-dl-row">
+            <span class="upd-dl-status" id="upd-dl-status">正在下载 DMG 安装包…</span>
+            <span class="upd-dl-bytes" id="upd-dl-bytes">0%</span>
+          </div>
+          <div class="upd-progress-track">
+            <div class="upd-progress-fill" id="upd-progress-fill" style="width:0%"></div>
+          </div>
+          <div class="upd-dl-tip" id="upd-dl-tip" hidden></div>
+        </div>
+
+        <div class="upd-foot">
+          <button type="button" class="link-btn" id="upd-btn-ignore">忽略此版本</button>
+          <div class="upd-foot-right">
+            <button type="button" class="btn-secondary" id="upd-btn-browser">浏览器前往下载</button>
+            <button type="button" class="btn-primary" id="upd-btn-download">直接下载 DMG 安装</button>
+          </div>
         </div>
       </div>
     </div>

@@ -13,7 +13,9 @@ import {
   PRESET_PALETTES,
 } from "./color-extract";
 import { closeAllCustomSelects, CustomSelect } from "./custom-select";
+import { initBrandEasterEgg } from "./easter-egg";
 import { closeAllPixelPickers, PixelDatePicker, PixelTimePicker } from "./pixel-pickers";
+import { initUpdateUi, type UpdateUiController } from "./update-ui";
 import type {
   AccountProfile,
   AgentRoleType,
@@ -80,6 +82,7 @@ let scheduledReminders: ScheduledReminder[] = [];
 let activeReminderFilter: "upcoming" | "history" = "upcoming";
 let editingReminderId: string | null = null;
 let reminderRepeatValue: ReminderRepeat = "none";
+let updateUi: UpdateUiController | null = null;
 
 let activeTab = "desktop-pet";
 let activeStatsWindow: StatsWindowKey = "1d";
@@ -839,6 +842,7 @@ function syncFormFromConfig(): void {
   // 主界面外观与背景设置
   applyDashboardAppearance(config.ui);
   void refreshExtractedPalette(config.ui, false);
+  updateUi?.syncAutoCheckToggle(config.update?.autoCheck !== false);
 
   // 宠物选角网格（仅在宠物库变动时重建缩略图，平时只切换 selected 类避免反复解码大图）
   const nextSig = library.map((p) => p.id).join(",");
@@ -2366,6 +2370,7 @@ async function submitReminderForm(): Promise<void> {
  */
 function bindEvents(): void {
   initCustomSelects();
+  initBrandEasterEgg();
 
   // 全局滑块实时进度条同步（所有页面的 range 滑块统一生效）
   document.addEventListener("input", (e) => {
@@ -3237,6 +3242,16 @@ function bindEvents(): void {
  */
 async function bootstrap(): Promise<void> {
   bindEvents();
+  updateUi = initUpdateUi({
+    onAutoCheckChange: (autoCheck) => {
+      if (!config) return;
+      config.update = {
+        ...(config.update ?? { autoCheck: true, ignoredVersion: "" }),
+        autoCheck,
+      };
+      void persistConfig();
+    },
+  });
   renderSimBar();
 
   const [cfg, pets, metrics, sessions, petState, calls, account, growth, reminders] =

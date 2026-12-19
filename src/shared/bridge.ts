@@ -25,6 +25,7 @@ import type {
   ScheduledReminder,
   SessionSnapshot,
   StatsWindowKey,
+  UpdateStatusSnapshot,
   UsageStatsSnapshot,
   WellnessScene,
 } from "./protocol";
@@ -114,6 +115,14 @@ export interface AgyPetAPI {
   resizeHoverCard: (height: number) => Promise<void>;
   setIgnoreMouseEvents: (kind: "desktop" | "mascot", ignore: boolean) => Promise<void>;
 
+  getUpdateStatus: () => Promise<UpdateStatusSnapshot>;
+  checkForUpdates: () => Promise<UpdateStatusSnapshot>;
+  downloadUpdateDmg: () => Promise<UpdateStatusSnapshot>;
+  cancelUpdateDownload: () => Promise<UpdateStatusSnapshot>;
+  openDownloadedUpdateDmg: () => Promise<{ ok: boolean; error?: string }>;
+  openUpdateReleasePage: () => Promise<void>;
+  ignoreUpdateVersion: (version: string) => Promise<UpdateStatusSnapshot>;
+
   onStateUpdate: (cb: (payload: PetStatePayload) => void) => () => void;
   onPersonaBubble: (cb: (payload: PersonaBubblePayload) => void) => () => void;
   onConfigUpdate: (cb: (cfg: AppConfig) => void) => () => void;
@@ -124,6 +133,7 @@ export interface AgyPetAPI {
   onAttentionUpdate: (cb: (payload: PendingAttentionPayload | null) => void) => () => void;
   onRemindersUpdate: (cb: (items: ScheduledReminder[]) => void) => () => void;
   onReminderAlertsUpdate: (cb: (alerts: ActiveReminderAlert[]) => void) => () => void;
+  onUpdateStatus: (cb: (status: UpdateStatusSnapshot) => void) => () => void;
   onSwitchTab: (cb: (tab: string) => void) => () => void;
 }
 

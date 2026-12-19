@@ -374,6 +374,57 @@ export interface PersonaBubblePayload {
   ts: number;
 }
 
+/** 应用版本更新检查偏好配置 */
+export interface UpdateConfig {
+  /** 启动时自动检查 GitHub 新版本（默认开启，12 小时冷却不频繁打扰） */
+  autoCheck: boolean;
+  /** 用户点击「忽略此版本」后记录的版本号（如 "1.0.2"） */
+  ignoredVersion: string;
+}
+
+/** GitHub Release 新版本元数据 */
+export interface UpdateReleaseInfo {
+  version: string;
+  tagName: string;
+  name: string;
+  notes: string;
+  publishedAt: string;
+  htmlUrl: string;
+  /** 适配当前 macOS 架构的 .dmg 安装包信息（无 DMG 资产时为 null） */
+  dmgAsset: {
+    name: string;
+    downloadUrl: string;
+    size: number;
+  } | null;
+}
+
+/** 更新检查阶段状态 */
+export type UpdateCheckState = "idle" | "checking" | "available" | "up_to_date" | "error";
+
+/** 应用内 DMG 下载状态 */
+export type UpdateDownloadState = "idle" | "downloading" | "downloaded" | "error" | "cancelled";
+
+/** 全局更新检查与下载实时快照 */
+export interface UpdateStatusSnapshot {
+  currentVersion: string;
+  checkState: UpdateCheckState;
+  lastCheckedAt: number | null;
+  error?: string;
+  release: UpdateReleaseInfo | null;
+  /** 是否存在比当前版本更新且未被忽略的新版本 */
+  hasUpdate: boolean;
+  /** 最新版本是否已被用户忽略 */
+  isIgnored: boolean;
+  download: {
+    state: UpdateDownloadState;
+    receivedBytes: number;
+    totalBytes: number;
+    percent: number;
+    filePath?: string;
+    error?: string;
+  };
+}
+
 /** 全局持久化配置（~/.antigravity-pet/config.json） */
 export interface AppConfig {
   version: number;
@@ -385,6 +436,7 @@ export interface AppConfig {
   wellness: WellnessConfig;
   reminders: RemindersConfig;
   ui: UiConfig;
+  update: UpdateConfig;
   /** 按邮箱独立记忆的账号名称与套餐微调映射（键为小写邮箱） */
   accountOverrides?: Record<string, AccountProfileOverride>;
 }

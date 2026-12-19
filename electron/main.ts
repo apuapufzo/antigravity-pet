@@ -72,6 +72,7 @@ import {
   getAvailableModels,
   listLocalProjects,
 } from "./task-dispatcher";
+import { AppUpdater, AUTO_CHECK_COOLDOWN_MS } from "./updater";
 import { WellnessScheduler, type WellnessSystemSignals } from "./wellness";
 import { computeAnchorOffsetFromScreen, NativeWindowTracker } from "./window-tracker";
 import { resolveAppPaths, WindowManager } from "./windows";
@@ -101,6 +102,9 @@ let wellnessCheckTimer: NodeJS.Timeout | null = null;
 const wellnessScheduler = new WellnessScheduler();
 let reminderCheckTimer: NodeJS.Timeout | null = null;
 let reminderStore: ReminderStore;
+let appUpdater: AppUpdater;
+let updateStartupTimer: NodeJS.Timeout | null = null;
+let updatePeriodicTimer: NodeJS.Timeout | null = null;
 let activeReminderAlerts: ActiveReminderAlert[] = [];
 let cachedBatteryPercent: number | null = null;
 let lastBatteryCheckAt = 0;
@@ -942,6 +946,7 @@ function applyConfigUpdate(next: AppConfig): AppConfig {
   windowManager.syncDesktopPetWindow();
   windowManager.syncPromptMascotWindow(windowTracker.getSnapshot());
   syncWellnessTimer();
+  appUpdater?.syncIgnoredVersion(currentConfig.update.ignoredVersion);
   windowManager.broadcast("config:updated", currentConfig);
   windowManager.broadcast("pet:state", buildPetStatePayload());
   scheduleTrayRebuild();
@@ -1560,6 +1565,25 @@ function registerIpcHandlers(): void {
       windowManager.setPetIgnoreMouseEvents(payload.kind, payload.ignore);
     },
   );
+
+  // ── 应用版本更新检查与 DMG 应用内下载 ───────────────────────
+  ipcMain.handle("update:get-status", () => appUpdater.getSnapshot());
+  ipcMain.handle("update:check", () => appUpdater.checkForUpdates({ manual: true }));
+  ipcMain.handle("update:download", () => appUpdater.downloadDmg());
+  ipcMain.handle("update:cancel-download", () => appUpdater.cancelDownload());
+  ipcMain.handle("update:open-dmg", () => appUpdater.openDownloadedDmg());
+  ipcMain.handle("update:open-release", () => appUpdater.openReleasePage());
+  ipcMain.handle("update:ignore-version", (_e, version: string) => {
+    const clean = typeof version === "string" ? version.trim() : "";
+    applyConfigUpdate({
+      ...currentConfig,
+      update: {
+        ...currentConfig.update,
+        ignoredVersion: clean,
+      },
+    });
+    return appUpdater.getSnapshot();
+  });
 }
 
 /**
@@ -1628,6 +1652,15 @@ app.on("before-quit", () => {
     clearTimeout(reminderCheckTimer);
     reminderCheckTimer = null;
   }
+  if (updateStartupTimer) {
+    clearTimeout(updateStartupTimer);
+    updateStartupTimer = null;
+  }
+  if (updatePeriodicTimer) {
+    clearInterval(updatePeriodicTimer);
+    updatePeriodicTimer = null;
+  }
+  appUpdater?.cancelDownload();
   statsStore?.flushCacheSync();
   stateServer?.stop();
   metricsManager?.stopQuotaPolling();
@@ -1688,6 +1721,17 @@ app.whenReady().then(() => {
 
   statsStore = new StatsStore();
   reminderStore = new ReminderStore();
+  appUpdater = new AppUpdater({
+    currentVersion: app.getVersion(),
+    cachePath: path.join(APP_DATA_DIR, "update-cache.json"),
+    downloadsDir: app.getPath("downloads"),
+    getConfig: () => currentConfig.update,
+    onStatusChange: (snap) => {
+      windowManager?.broadcast("update:status", snap);
+    },
+    openPath: (filePath) => shell.openPath(filePath),
+    openExternal: (url) => shell.openExternal(url),
+  });
   const persistedGrowth = loadPersistedGrowthState();
   if (persistedGrowth) {
     lastAnnouncedLevel = persistedGrowth.lastAnnouncedLevel;
@@ -1782,6 +1826,18 @@ app.whenReady().then(() => {
   syncReminderTimer();
   // 启动后延迟 2 秒检查一次是否有刚到点或 30 分钟内错过的定时事件
   setTimeout(() => pollScheduledReminders(), 2000);
+  // 启动后延迟 6 秒静默检查一次 GitHub 新版本（遵守 autoCheck 开关与 12 小时冷却），并每 12 小时复查一次
+  updateStartupTimer = setTimeout(() => {
+    updateStartupTimer = null;
+    if (currentConfig.update?.autoCheck) {
+      void appUpdater.checkForUpdates({ manual: false });
+    }
+  }, 6000);
+  updatePeriodicTimer = setInterval(() => {
+    if (currentConfig.update?.autoCheck) {
+      void appUpdater.checkForUpdates({ manual: false });
+    }
+  }, AUTO_CHECK_COOLDOWN_MS);
   // 监听 macOS 系统睡眠、锁屏、供电切换与热状态变化（零敏感权限）
   powerMonitor.on("suspend", () => wellnessScheduler.onSystemAway());
   powerMonitor.on("lock-screen", () => wellnessScheduler.onSystemAway());

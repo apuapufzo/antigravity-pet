@@ -39,6 +39,16 @@ import { groupAvailableModels } from "../src/dispatch/dispatch-window";
 import { createDefaultConfig, mergeConfig } from "../electron/config";
 import { computeNextTriggerAt, MAX_CATCHUP_DELAY_MS, ReminderStore } from "../electron/reminders";
 import {
+  AppUpdater,
+  compareSemver,
+  isTrustedGitHubUrl,
+  parseDmgAssetsFromExpandedHtml,
+  parseGitHubReleasePayload,
+  parseTagFromReleaseRedirect,
+  sanitizeDownloadFilename,
+  selectBestMacDmgAsset,
+} from "../electron/updater";
+import {
   isWithinAnyQuietRange,
   isWithinQuietHours,
   NATURAL_BREAK_MS,
@@ -830,6 +840,120 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     const reloaded = new ReminderStore(remPath);
     expect(reloaded.list().some((r) => r.id === added.id)).toBe(true);
     expect(reloaded.list().some((r) => r.id === daily.id)).toBe(true);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("应用更新检测器应准确比对语义化版本、挑选芯片匹配DMG、校验安全链接并支持忽略版本", () => {
+    // 1. 语义化版本比对
+    expect(compareSemver("v1.0.2", "1.0.1")).toBe(1);
+    expect(compareSemver("1.1.0", "v1.0.9")).toBe(1);
+    expect(compareSemver("v1.0.1", "1.0.1")).toBe(0);
+    expect(compareSemver("1.0.2-beta.1", "1.0.2")).toBe(-1);
+    expect(compareSemver("1.0.1", "1.0.2")).toBe(-1);
+
+    // 2. 可信域名与文件名防路径穿越
+    expect(isTrustedGitHubUrl("https://github.com/apuapufzo/antigravity-pet/releases/tag/v1.0.2")).toBe(true);
+    expect(isTrustedGitHubUrl("https://objects.githubusercontent.com/test.dmg")).toBe(true);
+    expect(isTrustedGitHubUrl("http://github.com/test.dmg")).toBe(false);
+    expect(isTrustedGitHubUrl("https://evil.example.com/fake.dmg")).toBe(false);
+    expect(sanitizeDownloadFilename("../../etc/passwd.dmg")).toBe("passwd.dmg");
+
+    // 3. 架构最优 DMG 匹配与跳过非法域名资产
+    const assets = [
+      {
+        name: "Antigravity Pet-1.0.2-x64.dmg",
+        browser_download_url: "https://github.com/apuapufzo/antigravity-pet/releases/download/v1.0.2/Antigravity-x64.dmg",
+        size: 98_000_000,
+      },
+      {
+        name: "Antigravity Pet-1.0.2-arm64.dmg",
+        browser_download_url: "https://github.com/apuapufzo/antigravity-pet/releases/download/v1.0.2/Antigravity-arm64.dmg",
+        size: 94_000_000,
+      },
+      {
+        name: "malicious-arm64.dmg",
+        browser_download_url: "https://untrusted.example.com/malicious-arm64.dmg",
+        size: 1000,
+      },
+    ];
+    expect(selectBestMacDmgAsset(assets, "arm64")?.name).toBe("Antigravity Pet-1.0.2-arm64.dmg");
+    expect(selectBestMacDmgAsset(assets, "x64")?.name).toBe("Antigravity Pet-1.0.2-x64.dmg");
+
+    // 4. Release 载荷解析（自动忽略 draft / prerelease）
+    expect(parseGitHubReleasePayload({ tag_name: "v1.0.2", draft: true })).toBeNull();
+    expect(parseGitHubReleasePayload({ tag_name: "v1.0.2-rc.1", prerelease: true })).toBeNull();
+    const parsed = parseGitHubReleasePayload(
+      {
+        tag_name: "v1.0.2",
+        name: "Antigravity Pet v1.0.2",
+        body: "## 更新内容\n- 新增双主题\n- 新增彩蛋",
+        published_at: "2026-12-19T08:00:00Z",
+        html_url: "https://github.com/apuapufzo/antigravity-pet/releases/tag/v1.0.2",
+        assets,
+      },
+      "arm64",
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.version).toBe("1.0.2");
+    expect(parsed?.dmgAsset?.size).toBe(94_000_000);
+
+    // 5. 缓存加载与忽略版本联动
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-upd-"));
+    const cachePath = path.join(tmpDir, "update-cache.json");
+    fs.writeFileSync(
+      cachePath,
+      JSON.stringify({
+        etag: 'W/"abc123"',
+        lastCheckedAt: Date.now(),
+        cachedRelease: parsed,
+      }),
+      "utf8",
+    );
+
+    let ignored = "";
+    const updater = new AppUpdater({
+      currentVersion: "1.0.1",
+      cachePath,
+      downloadsDir: tmpDir,
+      arch: "arm64",
+      getConfig: () => ({ autoCheck: true, ignoredVersion: ignored }),
+      onStatusChange: () => {},
+      openPath: async () => "",
+      openExternal: async () => {},
+    });
+
+    const initialSnap = updater.getSnapshot();
+    expect(initialSnap.hasUpdate).toBe(true);
+    expect(initialSnap.isIgnored).toBe(false);
+    expect(initialSnap.release?.version).toBe("1.0.2");
+
+    ignored = "1.0.2";
+    const ignoredSnap = updater.syncIgnoredVersion(ignored);
+    expect(ignoredSnap.hasUpdate).toBe(false);
+    expect(ignoredSnap.isIgnored).toBe(true);
+
+    // 6. mergeConfig 保留 update 配置兼容性
+    const merged = mergeConfig(createDefaultConfig(), {
+      update: { autoCheck: false, ignoredVersion: "1.0.2" },
+    });
+    expect(merged.update).toEqual({ autoCheck: false, ignoredVersion: "1.0.2" });
+
+    // 7. 限流降级：解析 302 Location tag 与 expanded_assets HTML 中的 DMG 资产
+    expect(
+      parseTagFromReleaseRedirect(
+        "https://github.com/apuapufzo/antigravity-pet/releases/tag/v1.0.2",
+      ),
+    ).toBe("v1.0.2");
+    expect(parseTagFromReleaseRedirect("https://evil.example.com/releases/tag/v9.9.9")).toBeNull();
+    const fallbackDmg = parseDmgAssetsFromExpandedHtml(
+      `<a href="/apuapufzo/antigravity-pet/releases/download/v1.0.2/Antigravity%20Pet-1.0.2-arm64.dmg">dmg</a>`,
+      "arm64",
+    );
+    expect(fallbackDmg?.name).toBe("Antigravity Pet-1.0.2-arm64.dmg");
+    expect(fallbackDmg?.downloadUrl).toBe(
+      "https://github.com/apuapufzo/antigravity-pet/releases/download/v1.0.2/Antigravity%20Pet-1.0.2-arm64.dmg",
+    );
+
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });

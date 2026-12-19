@@ -453,3 +453,89 @@ html[data-ui-style="pixel"] .rem-empty {
   border-width: 1px;
   border-color: var(--px-line);
 }
+
+/* ── 彩蛋徽标与打砖块街机弹窗像素化适配 ── */
+html[data-ui-style="pixel"] .brand-combo-badge {
+  border-radius: 4px;
+  border: 1px solid #1e2436;
+  box-shadow: 1.5px 1.5px 0 rgba(26, 30, 46, 0.55);
+}
+
+html[data-ui-style="pixel"] .eg-cabinet {
+  border-radius: 8px;
+  box-shadow: 6px 6px 0 rgba(8, 12, 30, 0.65), 0 24px 60px rgba(8, 12, 30, 0.45);
+}
+
+html[data-ui-style="pixel"] .eg-stage,
+html[data-ui-style="pixel"] .eg-rank-box {
+  border-radius: 5px;
+}
+
+html[data-ui-style="pixel"] .eg-pill,
+html[data-ui-style="pixel"] .eg-hud-btn,
+html[data-ui-style="pixel"] .eg-ov-btn {
+  border-radius: 4px;
+}
+
+html[data-ui-style="pixel"] .eg-life-dot {
+  border-radius: 2px;
+}
+
+/* ── 版本更新提醒胶囊与弹窗像素复古适配 ── */
+html[data-ui-style="pixel"] .sidebar-update-btn {
+  border-radius: 5px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 2.5px 2.5px 0 var(--px-shadow-strong);
+}
+
+html[data-ui-style="pixel"] .sidebar-update-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+html[data-ui-style="pixel"] .su-dot {
+  border-radius: 2px;
+}
+
+html[data-ui-style="pixel"] .version-pill {
+  border-radius: 4px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .upd-modal {
+  border-radius: 6px;
+  border: 1.5px solid var(--px-ink);
+  box-shadow: 4px 4px 0 var(--px-shadow-strong);
+}
+
+html[data-ui-style="pixel"] .upd-badge-icon,
+html[data-ui-style="pixel"] .upd-close-btn,
+html[data-ui-style="pixel"] .upd-notes-box,
+html[data-ui-style="pixel"] .upd-dl-box {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .upd-progress-track {
+  height: 10px;
+  border-radius: 2px;
+  border: 1.5px solid var(--px-ink);
+  background: rgba(148, 163, 184, 0.16);
+}
+
+html[data-ui-style="pixel"] .upd-progress-fill {
+  border-radius: 0;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--accent) 0 6px,
+    color-mix(in srgb, var(--accent) 78%, #ffffff) 6px 8px
+  );
+}
+
+html[data-ui-style="pixel"] .upd-dl-box[data-state="downloaded"] .upd-progress-fill {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #10b981 0 6px,
+    #34d399 6px 8px
+  );
+}

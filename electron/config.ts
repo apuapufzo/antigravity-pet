@@ -117,6 +117,10 @@ export function createDefaultConfig(): AppConfig {
       bgPosY: 50,
       bgBlur: 0,
     },
+    update: {
+      autoCheck: true,
+      ignoredVersion: "",
+    },
     accountOverrides: {},
   };
 }
@@ -251,6 +255,16 @@ export function mergeConfig(base: AppConfig, incoming: Partial<AppConfig> | null
         typeof incoming.ui?.bgBlur === "number"
           ? Math.max(0, Math.min(24, incoming.ui.bgBlur))
           : base.ui.bgBlur,
+    },
+    update: {
+      autoCheck:
+        typeof incoming.update?.autoCheck === "boolean"
+          ? incoming.update.autoCheck
+          : base.update.autoCheck,
+      ignoredVersion:
+        typeof incoming.update?.ignoredVersion === "string"
+          ? incoming.update.ignoredVersion.trim().slice(0, 40)
+          : base.update.ignoredVersion,
     },
     accountOverrides: sanitizeAccountOverrides(incoming.accountOverrides),
   };
