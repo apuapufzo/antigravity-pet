@@ -843,7 +843,7 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("应用更新检测器应准确比对语义化版本、挑选芯片匹配DMG、校验安全链接并支持忽略版本", () => {
+  it("应用更新检测器应准确比对语义化版本、挑选芯片匹配DMG、校验安全链接并支持忽略版本", async () => {
     // 1. 语义化版本比对
     expect(compareSemver("v1.0.2", "1.0.1")).toBe(1);
     expect(compareSemver("1.1.0", "v1.0.9")).toBe(1);
@@ -911,6 +911,7 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     );
 
     let ignored = "";
+    let openedUrl = "";
     const updater = new AppUpdater({
       currentVersion: "1.0.1",
       cachePath,
@@ -919,13 +920,33 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
       getConfig: () => ({ autoCheck: true, ignoredVersion: ignored }),
       onStatusChange: () => {},
       openPath: async () => "",
-      openExternal: async () => {},
+      openExternal: async (url) => {
+        openedUrl = url;
+      },
     });
 
     const initialSnap = updater.getSnapshot();
     expect(initialSnap.hasUpdate).toBe(true);
     expect(initialSnap.isIgnored).toBe(false);
     expect(initialSnap.release?.version).toBe("1.0.2");
+
+    // 点击手动下载始终打开 /releases/latest，绝不因旧缓存跳到旧 tag
+    await updater.openReleasePage();
+    expect(openedUrl).toBe("https://github.com/apuapufzo/antigravity-pet/releases/latest");
+
+    // 当本机应用已升级到高于缓存版本（1.0.3 > 1.0.2）时，自动丢弃过期缓存
+    const upgradedUpdater = new AppUpdater({
+      currentVersion: "1.0.3",
+      cachePath,
+      downloadsDir: tmpDir,
+      arch: "arm64",
+      getConfig: () => ({ autoCheck: true, ignoredVersion: "" }),
+      onStatusChange: () => {},
+      openPath: async () => "",
+      openExternal: async () => {},
+    });
+    expect(upgradedUpdater.getSnapshot().release).toBeNull();
+    expect(upgradedUpdater.getSnapshot().lastCheckedAt).toBeNull();
 
     ignored = "1.0.2";
     const ignoredSnap = updater.syncIgnoredVersion(ignored);

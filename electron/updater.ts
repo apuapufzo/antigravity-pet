@@ -563,15 +563,11 @@ export class AppUpdater {
   }
 
   /**
-   * 在系统默认浏览器中打开最新 Release 页面（方案 A 回退/直接入口）。
+   * 在系统默认浏览器中打开 GitHub 最新 Release 页面（始终指向 /releases/latest，避免本地旧缓存导致跳到旧版 tag）。
    * @returns Promise<void>
    */
   async openReleasePage(): Promise<void> {
-    const targetUrl =
-      this.snapshot.release?.htmlUrl && isTrustedGitHubUrl(this.snapshot.release.htmlUrl)
-        ? this.snapshot.release.htmlUrl
-        : GITHUB_RELEASES_PAGE_URL;
-    await this.opts.openExternal(targetUrl);
+    await this.opts.openExternal(GITHUB_LATEST_WEB_URL);
   }
 
   /**
@@ -781,18 +777,22 @@ export class AppUpdater {
     try {
       if (!fs.existsSync(this.opts.cachePath)) return;
       const raw = JSON.parse(fs.readFileSync(this.opts.cachePath, "utf8")) as UpdateCacheFile;
-      if (typeof raw.etag === "string") {
-        this.etag = raw.etag;
-      }
-      if (typeof raw.lastCheckedAt === "number" && Number.isFinite(raw.lastCheckedAt)) {
-        this.snapshot.lastCheckedAt = raw.lastCheckedAt;
-      }
       if (raw.cachedRelease && typeof raw.cachedRelease.version === "string") {
+        // 若应用已升级到高于缓存版本的版本，丢弃过期缓存与冷却，避免残留旧版 Release 信息
+        if (compareSemver(raw.cachedRelease.version, this.snapshot.currentVersion) < 0) {
+          return;
+        }
         this.snapshot.release = raw.cachedRelease;
         this.recomputeFlags(this.opts.getConfig().ignoredVersion);
         if (compareSemver(raw.cachedRelease.version, this.snapshot.currentVersion) > 0) {
           this.snapshot.checkState = "available";
         }
+      }
+      if (typeof raw.etag === "string") {
+        this.etag = raw.etag;
+      }
+      if (typeof raw.lastCheckedAt === "number" && Number.isFinite(raw.lastCheckedAt)) {
+        this.snapshot.lastCheckedAt = raw.lastCheckedAt;
       }
     } catch {
       // 缓存损坏时静默忽略，下次请求会重新生成
