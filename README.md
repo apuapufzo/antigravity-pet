@@ -18,6 +18,10 @@
 | :---: | :---: |
 | ![多维用量趋势与统计](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/usage-stats.png) | ![活跃会话管理](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/active-sessions.png) |
 
+| 提醒与关怀（定时事件与专注关怀） | 像素复古风格与应用设置 |
+| :---: | :---: |
+| ![提醒与关怀](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/reminders-wellness.png) | ![像素复古风格与应用设置](https://raw.githubusercontent.com/apuapufzo/antigravity-pet/main/docs/screenshots/pixel-theme-settings.png) |
+
 ---
 
 ## 一、核心功能一览
@@ -188,7 +192,7 @@
 | :--- | :--- | :--- |
 | `wellness.enabled` | `true` | 开启智能健康关怀提醒（关闭后零定时器运行） |
 | `wellness.mode` | `"focus"` | 触发模式：`focus`（智能连续专注感知）/ `interval`（固定间隔定时） |
-| `wellness.intervalMinutes` | `45` | 提醒间隔（分钟，支持 `5` ~ `360`） |
+| `wellness.intervalMinutes` | `45` | 连续专注阈值 / 固定提醒间隔（分钟，随触发模式动态联动，支持 `5` ~ `360`） |
 | `wellness.topics` | `["water","stretch","eyes","restroom"]` | 启用轮换的关怀场景主题 |
 | `wellness.systemIdleTracking` | `true` | 零权限全系统盯屏时长感知（离席超 10 分钟自动复位） |
 | `wellness.lowBatteryAlertEnabled` | `true` | 未插电低电量（≤ 20%）状态跃迁温和提醒 |
