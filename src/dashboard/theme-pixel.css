@@ -539,3 +539,13 @@ html[data-ui-style="pixel"] .upd-dl-box[data-state="downloaded"] .upd-progress-f
     #34d399 6px 8px
   );
 }
+
+html[data-ui-style="pixel"] .diag-stat-item,
+html[data-ui-style="pixel"] .diag-log-preview {
+  border-radius: 5px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .diag-entry-dot {
+  border-radius: 2px;
+}

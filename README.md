@@ -107,6 +107,9 @@
 - **版本更新检查与 DMG 一键下载**：
   - 启动后延迟静默检查 GitHub Releases 公开版本（默认开启，可在「应用设置」关闭；内置 12 小时冷却、ETag 缓存与 API 限流自动降级探测）；
   - 检测到新版本时在左上角显示轻量提醒入口，可查看更新日志，自由选择 **应用内直接下载适配本机芯片的 `.dmg` 并自动挂载打开**、跳转浏览器手动下载或忽略当前版本。
+- **运行监测与诊断日志（「应用设置」右上角二级弹窗）**：
+  - 轻量监测主进程事件循环卡顿、窗口焦态/无响应、慢 IPC 与渲染异常，自动脱敏本机主目录路径并按 2 MB 上限轮转写入 `~/.antigravity-pet/logs/app.log`（不记录对话内容与邮箱）；
+  - 内置 **「重置浮窗状态」** 一键自愈入口，并在系统休眠唤醒、显示器变更及宿主切换原生全屏空间时自动恢复浮窗层级与鼠标穿透。
 
 ### 10. 内置角色库与自定义宠物导入
 - **默认内置 3 套像素角色**：
@@ -235,7 +238,7 @@
 | `~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl` | **只读** | 增量统计 Token、速率、调用明细与成长称号（不上传、不修改原日志） |
 | `~/.gemini/antigravity*/pricing_catalog.json`、`exchange_rate_cache.json` | **只读** | 获取模型公开定价、上下文窗口上限与汇率缓存 |
 | 宿主非敏感基础配置文件（仅提取非凭据邮箱字段） | **只读** | 在主界面左下角展示当前登录邮箱标识 |
-| `~/.antigravity-pet/` | 读写（应用自有目录） | 存放应用配置 `config.json`、定时提醒 `reminders.json`、更新检查缓存 `update-cache.json`、IPC Socket、统计缓存、自定义壁纸与宠物包 |
+| `~/.antigravity-pet/` | 读写（应用自有目录） | 存放应用配置 `config.json`、定时提醒 `reminders.json`、更新检查缓存 `update-cache.json`、脱敏运行日志 `logs/app.log`、IPC Socket、统计缓存、自定义壁纸与宠物包 |
 
 ### 3. 进程安全隔离
 - 所有 Electron 渲染窗口均强制启用 `contextIsolation: true`、`nodeIntegration: false`，仅通过 `electron/preload.ts` 暴露类型受限的 `window.agyPetAPI` 桥接方法。

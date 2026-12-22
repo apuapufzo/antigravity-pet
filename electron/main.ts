@@ -14,6 +14,7 @@ import {
   nativeTheme,
   Notification,
   powerMonitor,
+  screen,
   shell,
   systemPreferences,
   Tray,
@@ -29,6 +30,7 @@ import type {
   CompanionGrowthSnapshot,
   CompanionTitleKey,
   CustomBackgroundMeta,
+  DiagnosticLevel,
   DispatchTaskRequest,
   EnvironmentStatus,
   HostClientType,
@@ -52,6 +54,7 @@ import {
   saveConfig,
   USER_PETS_DIR,
 } from "./config";
+import { DiagnosticsLogger } from "./diagnostics";
 import {
   loadPersistedGrowthState,
   savePersistedGrowthState,
@@ -105,7 +108,22 @@ let reminderStore: ReminderStore;
 let appUpdater: AppUpdater;
 let updateStartupTimer: NodeJS.Timeout | null = null;
 let updatePeriodicTimer: NodeJS.Timeout | null = null;
+let healthHeartbeatTimer: NodeJS.Timeout | null = null;
+let wakeRecoverTimer: NodeJS.Timeout | null = null;
+const diagnostics = new DiagnosticsLogger({
+  logFilePath: path.join(APP_DATA_DIR, "logs", "app.log"),
+});
 let activeReminderAlerts: ActiveReminderAlert[] = [];
+
+process.on("uncaughtException", (err) => {
+  diagnostics.error("main", `未捕获异常: ${err.message}`, err.stack);
+  diagnostics.flushSync();
+});
+process.on("unhandledRejection", (reason) => {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  const stack = reason instanceof Error ? reason.stack : undefined;
+  diagnostics.error("main", `未处理的 Promise 拒绝: ${msg}`, stack);
+});
 let cachedBatteryPercent: number | null = null;
 let lastBatteryCheckAt = 0;
 let batteryCheckInFlight = false;
@@ -986,7 +1004,15 @@ function getEnvironmentStatus(): EnvironmentStatus {
  */
 function registerIpcHandlers(): void {
   ipcMain.handle("config:get", () => currentConfig);
-  ipcMain.handle("config:save", (_e, next: AppConfig) => applyConfigUpdate(next));
+  ipcMain.handle("config:save", (_e, next: AppConfig) => {
+    const t0 = Date.now();
+    const saved = applyConfigUpdate(next);
+    const cost = Date.now() - t0;
+    if (cost >= 200) {
+      diagnostics.warn("ipc", `config:save 耗时较长 ${cost}ms`);
+    }
+    return saved;
+  });
   ipcMain.handle("config:reset-desktop-pos", () =>
     applyConfigUpdate({
       ...currentConfig,
@@ -1584,6 +1610,46 @@ function registerIpcHandlers(): void {
     });
     return appUpdater.getSnapshot();
   });
+
+  // ── 实时运行监测、诊断日志与浮窗自愈 ─────────────────────────
+  ipcMain.handle("diag:get-summary", () => diagnostics.getSummary());
+  ipcMain.handle("diag:open-log", async () => {
+    diagnostics.flushSync();
+    const filePath = diagnostics.getLogFilePath();
+    if (!fs.existsSync(filePath)) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, "", "utf8");
+    }
+    const err = await shell.openPath(filePath);
+    return { ok: !err, error: err || undefined };
+  });
+  ipcMain.handle("diag:reveal-log", () => {
+    diagnostics.flushSync();
+    const filePath = diagnostics.getLogFilePath();
+    if (fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+    } else {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      void shell.openPath(path.dirname(filePath));
+    }
+  });
+  ipcMain.handle("diag:clear-log", () => diagnostics.clear());
+  ipcMain.handle("diag:recover-windows", () => {
+    windowManager.recoverFloatingWindows("manual-btn");
+    return diagnostics.getSummary();
+  });
+  ipcMain.on(
+    "diag:report",
+    (
+      _e,
+      payload: { level?: DiagnosticLevel; scope?: string; message?: string; detail?: string },
+    ) => {
+      if (!payload || typeof payload.message !== "string") return;
+      const lvl: DiagnosticLevel =
+        payload.level === "ERROR" || payload.level === "WARN" ? payload.level : "INFO";
+      diagnostics.log(lvl, payload.scope || "renderer", payload.message, payload.detail);
+    },
+  );
 }
 
 /**
@@ -1660,6 +1726,17 @@ app.on("before-quit", () => {
     clearInterval(updatePeriodicTimer);
     updatePeriodicTimer = null;
   }
+  if (healthHeartbeatTimer) {
+    clearInterval(healthHeartbeatTimer);
+    healthHeartbeatTimer = null;
+  }
+  if (wakeRecoverTimer) {
+    clearTimeout(wakeRecoverTimer);
+    wakeRecoverTimer = null;
+  }
+  diagnostics.stopEventLoopMonitor();
+  diagnostics.info("main", "应用即将退出 (before-quit)");
+  diagnostics.flushSync();
   appUpdater?.cancelDownload();
   statsStore?.flushCacheSync();
   stateServer?.stop();
@@ -1710,7 +1787,14 @@ app.whenReady().then(() => {
     iconPath: appPaths.iconPath,
     getConfig: () => currentConfig,
     getLibrary: () => petLibrary,
+    onDiagnostic: (level, scope, message, detail) => diagnostics.log(level, scope, message, detail),
   });
+  diagnostics.info(
+    "main",
+    `应用启动 v${app.getVersion()}`,
+    `platform=${process.platform} arch=${process.arch} electron=${process.versions.electron}`,
+  );
+  diagnostics.startEventLoopMonitor();
 
   metricsManager = new MetricsManager((snapshot: MetricsSnapshot) => {
     windowManager.broadcast("metrics:updated", snapshot);
@@ -1838,25 +1922,55 @@ app.whenReady().then(() => {
       void appUpdater.checkForUpdates({ manual: false });
     }
   }, AUTO_CHECK_COOLDOWN_MS);
-  // 监听 macOS 系统睡眠、锁屏、供电切换与热状态变化（零敏感权限）
-  powerMonitor.on("suspend", () => wellnessScheduler.onSystemAway());
-  powerMonitor.on("lock-screen", () => wellnessScheduler.onSystemAway());
+  // 监听 macOS 系统睡眠、锁屏、供电切换、显示器变化与热状态变化（零敏感权限）
+  const scheduleFloatingRecovery = (reason: string): void => {
+    if (wakeRecoverTimer) clearTimeout(wakeRecoverTimer);
+    wakeRecoverTimer = setTimeout(() => {
+      wakeRecoverTimer = null;
+      windowManager?.recoverFloatingWindows(reason);
+    }, 800);
+  };
+  powerMonitor.on("suspend", () => {
+    diagnostics.info("power", "系统进入休眠 (suspend)");
+    wellnessScheduler.onSystemAway();
+  });
+  powerMonitor.on("lock-screen", () => {
+    diagnostics.info("power", "系统锁屏 (lock-screen)");
+    wellnessScheduler.onSystemAway();
+  });
   powerMonitor.on("resume", () => {
     // 掀盖唤醒但尚未解锁屏幕时继续保持暂停，等 unlock-screen 再恢复
     const stillLocked =
       typeof powerMonitor.getSystemIdleState === "function" &&
       powerMonitor.getSystemIdleState(60) === "locked";
+    diagnostics.info("power", "系统从休眠唤醒 (resume)", `stillLocked=${stillLocked}`);
     if (stillLocked) {
       wellnessScheduler.onSystemAway();
     } else {
       wellnessScheduler.onSystemBack();
       pollScheduledReminders();
+      scheduleFloatingRecovery("power-resume");
     }
   });
   powerMonitor.on("unlock-screen", () => {
+    diagnostics.info("power", "屏幕已解锁 (unlock-screen)");
     wellnessScheduler.onSystemBack();
     pollScheduledReminders();
+    scheduleFloatingRecovery("unlock-screen");
   });
+  screen.on("display-metrics-changed", () => scheduleFloatingRecovery("display-metrics-changed"));
+  screen.on("display-added", () => scheduleFloatingRecovery("display-added"));
+  screen.on("display-removed", () => scheduleFloatingRecovery("display-removed"));
+
+  // 每 15 分钟写入一行轻量健康心跳（内存、窗口状态、活跃会话数），便于排查长时间运行异常
+  healthHeartbeatTimer = setInterval(() => {
+    const s = diagnostics.getSummary();
+    diagnostics.info(
+      "health",
+      `rss=${s.rssMb}MB stalls=${s.stallCount} maxLag=${s.maxLagMs}ms err=${s.errorCount} sessions=${stateServer.listSessions().length}`,
+      windowManager.getWindowHealthSummary(),
+    );
+  }, 15 * 60 * 1000);
   powerMonitor.on("on-ac", () => {
     cachedBatteryPercent = null;
     wellnessScheduler.onPowerAC();

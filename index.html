@@ -1079,7 +1079,13 @@
               <h2>应用设置</h2>
               <p class="page-subtitle">自定义外观风格、主题强调色、壁纸透明度与应用版本更新检查</p>
             </div>
-            <button id="btn-reset-ui-theme" class="btn-secondary">恢复默认外观</button>
+            <div class="page-header-actions">
+              <button type="button" id="btn-open-diag-modal" class="btn-secondary diag-entry-btn" title="查看运行监测与实时诊断日志">
+                <span class="diag-entry-dot ok" id="diag-entry-dot" aria-hidden="true"></span>
+                <span>运行监测</span>
+              </button>
+              <button id="btn-reset-ui-theme" class="btn-secondary">恢复默认外观</button>
+            </div>
           </div>
 
           <div class="settings-stack">
@@ -1290,7 +1296,7 @@
               <div class="card-head-row" style="margin-bottom:10px;">
                 <div class="update-title-inline">
                   <h3 class="section-h3" style="margin:0;">应用版本与更新</h3>
-                  <span class="version-pill" id="ui-app-version">v1.0.3</span>
+                  <span class="version-pill" id="ui-app-version">v1.0.4</span>
                 </div>
                 <button type="button" class="link-btn update-manual-link" id="btn-manual-download-release" title="打开 GitHub Releases 页面手动下载">前往 Releases 手动下载 ↗</button>
               </div>
@@ -1353,7 +1359,7 @@
             <span class="upd-badge-icon" aria-hidden="true">✦</span>
             <div>
               <div class="upd-title" id="upd-title">发现新版本</div>
-              <div class="upd-meta" id="upd-meta">当前 v1.0.3 → 最新版本</div>
+              <div class="upd-meta" id="upd-meta">当前 v1.0.4 → 最新版本</div>
             </div>
           </div>
           <button type="button" class="upd-close-btn" id="upd-btn-close" title="关闭 (Esc)">×</button>
@@ -1383,6 +1389,62 @@
           <div class="upd-foot-right">
             <button type="button" class="btn-secondary" id="upd-btn-browser">浏览器前往下载</button>
             <button type="button" class="btn-primary" id="upd-btn-download">直接下载 DMG 安装</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 运行监测与实时诊断日志二级弹窗 -->
+    <div class="upd-backdrop" id="diag-backdrop" hidden>
+      <div class="upd-modal diag-modal" role="dialog" aria-modal="true" aria-labelledby="diag-modal-title">
+        <div class="upd-head">
+          <div class="upd-head-left">
+            <span class="upd-badge-icon" aria-hidden="true">◎</span>
+            <div>
+              <div class="update-title-inline">
+                <div class="upd-title" id="diag-modal-title">运行监测与诊断日志</div>
+                <span class="version-pill diag-ok" id="diag-status-pill">运行正常</span>
+              </div>
+              <div class="upd-meta" id="diag-log-path">~/.antigravity-pet/logs/app.log</div>
+            </div>
+          </div>
+          <div class="diag-head-right">
+            <button type="button" class="link-btn update-manual-link" id="btn-diag-refresh">刷新</button>
+            <button type="button" class="upd-close-btn" id="btn-diag-close" title="关闭 (Esc)">×</button>
+          </div>
+        </div>
+
+        <p class="hint" style="margin:0;">
+          实时监测主进程卡顿、窗口焦态/无响应、慢 IPC 与渲染异常（自动脱敏本机路径，不记录对话内容与邮箱，上限 2 MB 自动轮转）。遇到浮窗无响应时可点击「重置浮窗状态」一键自愈。
+        </p>
+
+        <div class="diag-stats-grid">
+          <div class="diag-stat-item">
+            <span class="diag-stat-label">连续运行</span>
+            <strong class="diag-stat-val" id="diag-uptime">—</strong>
+          </div>
+          <div class="diag-stat-item">
+            <span class="diag-stat-label">主进程内存</span>
+            <strong class="diag-stat-val" id="diag-rss">—</strong>
+          </div>
+          <div class="diag-stat-item">
+            <span class="diag-stat-label">卡顿 / 峰值延迟</span>
+            <strong class="diag-stat-val" id="diag-lag">0 次 · 0ms</strong>
+          </div>
+          <div class="diag-stat-item">
+            <span class="diag-stat-label">告警 / 异常</span>
+            <strong class="diag-stat-val" id="diag-errors">0 / 0</strong>
+          </div>
+        </div>
+
+        <pre class="diag-log-preview diag-modal-log" id="diag-log-preview">正在读取实时运行日志…</pre>
+
+        <div class="upd-foot">
+          <button type="button" class="btn-secondary mini-action-btn" id="btn-diag-recover">重置浮窗状态</button>
+          <div class="upd-foot-right">
+            <button type="button" class="btn-secondary mini-action-btn" id="btn-diag-clear">清空日志</button>
+            <button type="button" class="btn-secondary mini-action-btn" id="btn-diag-reveal">在访达显示</button>
+            <button type="button" class="btn-primary mini-action-btn" id="btn-diag-open">打开日志文件</button>
           </div>
         </div>
       </div>

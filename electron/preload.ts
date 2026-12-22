@@ -13,6 +13,8 @@ import type {
   CallHistoryEntry,
   CompanionGrowthSnapshot,
   CustomBackgroundMeta,
+  DiagnosticLevel,
+  DiagnosticsSummary,
   DispatchTaskRequest,
   DispatchTaskResult,
   EnvironmentStatus,
@@ -175,6 +177,24 @@ const agyPetAPI = {
   openUpdateReleasePage: (): Promise<void> => ipcRenderer.invoke("update:open-release"),
   ignoreUpdateVersion: (version: string): Promise<UpdateStatusSnapshot> =>
     ipcRenderer.invoke("update:ignore-version", version),
+
+  // ── 实时运行监测与诊断日志 ─────────────────────────────────
+  getDiagnosticsSummary: (): Promise<DiagnosticsSummary> =>
+    ipcRenderer.invoke("diag:get-summary"),
+  openDiagnosticsLog: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("diag:open-log"),
+  revealDiagnosticsLog: (): Promise<void> => ipcRenderer.invoke("diag:reveal-log"),
+  clearDiagnosticsLog: (): Promise<DiagnosticsSummary> => ipcRenderer.invoke("diag:clear-log"),
+  recoverFloatingWindows: (): Promise<DiagnosticsSummary> =>
+    ipcRenderer.invoke("diag:recover-windows"),
+  reportDiagnostic: (
+    level: DiagnosticLevel,
+    scope: string,
+    message: string,
+    detail?: string,
+  ): void => {
+    ipcRenderer.send("diag:report", { level, scope, message, detail });
+  },
 
   // ── 主进程推送事件订阅 ────────────────────────────────────
   onStateUpdate: (cb: (payload: PetStatePayload) => void) => subscribe("pet:state", cb),

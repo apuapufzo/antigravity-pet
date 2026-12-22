@@ -4,7 +4,7 @@
  */
 
 import { SpriteAnimator } from "../shared/animator";
-import { getBridge } from "../shared/bridge";
+import { getBridge, installRendererErrorReporter } from "../shared/bridge";
 import {
   adaptAccentForTheme,
   CURATED_ACCENTS,
@@ -23,6 +23,7 @@ import type {
   BackgroundPresetId,
   CallHistoryEntry,
   CompanionGrowthSnapshot,
+  DiagnosticsSummary,
   DoubleClickAction,
   EnvironmentStatus,
   HostAnchorOffset,
@@ -48,6 +49,7 @@ import type {
 import { STATE_COLORS, STATE_LABELS } from "../shared/tool-labels";
 
 const bridge = getBridge();
+installRendererErrorReporter("dashboard");
 
 let config: AppConfig | null = null;
 let library: PetLibraryItem[] = [];
@@ -507,6 +509,9 @@ function switchTab(tab: string): void {
     restartStatsAutoRefresh();
   } else {
     stopStatsAutoRefresh();
+  }
+  if (tab === "settings") {
+    void refreshDiagnosticsPanel();
   }
 }
 
@@ -3038,6 +3043,47 @@ function bindEvents(): void {
   byId<HTMLButtonElement>("btn-sidebar-settings").addEventListener("click", () => {
     switchTab("settings");
   });
+  const diagBackdrop = byId<HTMLDivElement>("diag-backdrop");
+  const closeDiagModal = (): void => {
+    diagBackdrop.hidden = true;
+  };
+  byId("btn-open-diag-modal").addEventListener("click", () => {
+    diagBackdrop.hidden = false;
+    void refreshDiagnosticsPanel();
+  });
+  byId("btn-diag-close").addEventListener("click", () => closeDiagModal());
+  diagBackdrop.addEventListener("click", (e) => {
+    if (e.target === diagBackdrop) closeDiagModal();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !diagBackdrop.hidden) {
+      closeDiagModal();
+    }
+  });
+  byId("btn-diag-refresh").addEventListener("click", () => {
+    void refreshDiagnosticsPanel();
+  });
+  byId("btn-diag-open").addEventListener("click", () => {
+    void bridge.openDiagnosticsLog();
+  });
+  byId("btn-diag-reveal").addEventListener("click", () => {
+    void bridge.revealDiagnosticsLog();
+  });
+  byId("btn-diag-clear").addEventListener("click", async () => {
+    const next = await bridge.clearDiagnosticsLog();
+    renderDiagnosticsSummary(next);
+  });
+  byId("btn-diag-recover").addEventListener("click", async () => {
+    const btn = byId<HTMLButtonElement>("btn-diag-recover");
+    btn.disabled = true;
+    btn.textContent = "已重置 ✓";
+    const next = await bridge.recoverFloatingWindows();
+    renderDiagnosticsSummary(next);
+    window.setTimeout(() => {
+      btn.textContent = "重置浮窗状态";
+      btn.disabled = false;
+    }, 1200);
+  });
 
   byId("btn-reset-ui-theme").addEventListener("click", () => {
     if (!config) return;
@@ -3254,6 +3300,75 @@ function bindEvents(): void {
     }
     restartStatsAutoRefresh();
   });
+}
+
+/**
+ * 格式化运行秒数为紧凑中文时长（如 2天 3小时 / 18分钟）。
+ * @param seconds 秒数
+ * @returns 人类可读时长
+ */
+function fmtUptime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}天 ${h}小时`;
+  if (h > 0) return `${h}小时 ${m}分`;
+  if (m > 0) return `${m} 分钟`;
+  return `${s} 秒`;
+}
+
+/**
+ * 渲染「应用设置 → 运行监测与诊断日志」面板内容。
+ * @param summary 诊断摘要对象
+ * @returns 无返回值
+ */
+function renderDiagnosticsSummary(summary: DiagnosticsSummary): void {
+  const pill = byId<HTMLSpanElement>("diag-status-pill");
+  const entryDot = document.getElementById("diag-entry-dot");
+  if (summary.errorCount > 0) {
+    pill.textContent = `异常 ${summary.errorCount}`;
+    pill.className = "version-pill diag-err";
+    if (entryDot) entryDot.className = "diag-entry-dot err";
+  } else if (summary.stallCount > 0) {
+    pill.textContent = `偶发卡顿 ${summary.stallCount}`;
+    pill.className = "version-pill diag-warn";
+    if (entryDot) entryDot.className = "diag-entry-dot warn";
+  } else {
+    pill.textContent = "运行正常";
+    pill.className = "version-pill diag-ok";
+    if (entryDot) entryDot.className = "diag-entry-dot ok";
+  }
+
+  byId<HTMLElement>("diag-uptime").textContent = fmtUptime(summary.uptimeSeconds);
+  byId<HTMLElement>("diag-rss").textContent = `${summary.rssMb.toFixed(1)} MB`;
+  byId<HTMLElement>("diag-lag").textContent = `${summary.stallCount} 次 · ${summary.maxLagMs}ms`;
+  byId<HTMLElement>("diag-errors").textContent = `${summary.warnCount} / ${summary.errorCount}`;
+
+  const kb = summary.logSizeBytes >= 1024
+    ? `${(summary.logSizeBytes / 1024).toFixed(1)} KB`
+    : `${summary.logSizeBytes} B`;
+  byId<HTMLSpanElement>("diag-log-path").textContent = `${summary.logDisplayPath}（${kb}）`;
+
+  const pre = byId<HTMLPreElement>("diag-log-preview");
+  pre.textContent =
+    summary.recentLines.length > 0
+      ? summary.recentLines.join("\n")
+      : "暂无异常或事件记录，运行正常。";
+  pre.scrollTop = pre.scrollHeight;
+}
+
+/**
+ * 拉取最新运行监测摘要并刷新设置页诊断卡片。
+ * @returns Promise<void>
+ */
+async function refreshDiagnosticsPanel(): Promise<void> {
+  try {
+    const summary = await bridge.getDiagnosticsSummary();
+    renderDiagnosticsSummary(summary);
+  } catch {
+    // 忽略异常
+  }
 }
 
 /**

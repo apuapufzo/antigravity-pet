@@ -17,6 +17,7 @@ import type {
   AppConfig,
   CallHistoryEntry,
   CompanionGrowthSnapshot,
+  DiagnosticLevel,
   HostWindowFrame,
   MetricsSnapshot,
   PendingAttentionPayload,
@@ -37,6 +38,7 @@ export interface WindowManagerOptions {
   iconPath: string;
   getConfig: () => AppConfig;
   getLibrary: () => PetLibraryItem[];
+  onDiagnostic?: (level: DiagnosticLevel, scope: string, message: string, detail?: string) => void;
 }
 
 /** 窗口管理器 */
@@ -54,8 +56,11 @@ export class WindowManager {
   private hoverCardHeight = 292;
   private activeHoverKind: "desktop" | "mascot" = "desktop";
   private hoverCardBlurredAt = 0;
+  private hoverCardOpenedAt = 0;
   private lastTrackedHost: HostWindowFrame | null = null;
   private isDraggingMascot = false;
+  private lastMascotBoundsSig = "";
+  private lastMascotFullScreen = false;
   private dispatchDialogOpen = false;
   private dispatchReturnBundleId = "";
   private dispatchOpenedAt = 0;
@@ -68,6 +73,105 @@ export class WindowManager {
    */
   constructor(opts: WindowManagerOptions) {
     this.opts = opts;
+  }
+
+  /**
+   * 写入窗口层诊断事件（若未注入诊断器则静默忽略）。
+   * @param level 日志级别
+   * @param message 日志消息
+   * @param detail 可选明细
+   * @returns 无返回值
+   */
+  private diag(level: DiagnosticLevel, message: string, detail?: string): void {
+    this.opts.onDiagnostic?.(level, "window", message, detail);
+  }
+
+  /**
+   * 为指定窗口挂载渲染进程崩溃、界面无响应与恢复监测，异常时自动记录诊断日志。
+   * @param name 窗口名称标识
+   * @param win 目标 BrowserWindow
+   * @returns 无返回值
+   */
+  private attachWindowDiagnostics(name: string, win: BrowserWindow): void {
+    win.on("unresponsive", () => {
+      this.diag("WARN", `${name} 窗口无响应 (unresponsive)`);
+    });
+    win.on("responsive", () => {
+      this.diag("INFO", `${name} 窗口已恢复响应 (responsive)`);
+    });
+    win.webContents.on("render-process-gone", (_e, details) => {
+      this.diag(
+        "ERROR",
+        `${name} 渲染进程异常退出`,
+        `reason=${details.reason} exitCode=${details.exitCode}`,
+      );
+    });
+    win.webContents.on("did-fail-load", (_e, code, desc) => {
+      this.diag("ERROR", `${name} 页面加载失败`, `code=${code} desc=${desc}`);
+    });
+  }
+
+  /**
+   * 获取各窗口当前可见/聚焦状态摘要（供定期健康心跳与诊断面板排查）。
+   * @returns 紧凑状态字符串
+   */
+  getWindowHealthSummary(): string {
+    const fmt = (label: string, w: BrowserWindow | null): string => {
+      if (!w || w.isDestroyed()) return `${label}:none`;
+      const vis = w.isVisible() ? "vis" : "hid";
+      const foc = w.isFocused() ? "/foc" : "";
+      return `${label}:${vis}${foc}`;
+    };
+    return [
+      fmt("main", this.mainWin),
+      fmt("pet", this.desktopPetWin),
+      fmt("mascot", this.promptMascotWin),
+      fmt("hover", this.hoverCardWin),
+      fmt("rem", this.reminderWin),
+    ].join(" ");
+  }
+
+  /**
+   * 休眠唤醒、显示器变更或用户手动触发时重置全部浮窗置顶层级与鼠标穿透，防止 macOS 跟踪区域失效导致点击无反应。
+   * @param reason 触发原因标识
+   * @returns 无返回值
+   */
+  recoverFloatingWindows(reason: string): void {
+    this.diag("INFO", `执行浮窗状态自愈恢复`, `reason=${reason}`);
+    this.hideHoverCard();
+
+    const cfg = this.opts.getConfig();
+    if (this.desktopPetWin && !this.desktopPetWin.isDestroyed() && cfg.desktopPet.visible) {
+      const b = this.desktopPetWin.getBounds();
+      const display = screen.getDisplayNearestPoint({ x: b.x, y: b.y });
+      const wa = display.workArea;
+      const clampedX = Math.max(wa.x, Math.min(b.x, wa.x + wa.width - 48));
+      const clampedY = Math.max(wa.y, Math.min(b.y, wa.y + wa.height - 48));
+      if (clampedX !== b.x || clampedY !== b.y) {
+        this.desktopPetWin.setPosition(Math.round(clampedX), Math.round(clampedY), false);
+      }
+      this.applyDesktopPetTopmost(
+        this.desktopPetWin,
+        cfg.desktopPet.alwaysOnTop,
+        cfg.desktopPet.visibleOnAllWorkspaces,
+      );
+      this.desktopPetWin.setIgnoreMouseEvents(true, { forward: true });
+      if (!this.desktopPetWin.isVisible()) {
+        this.desktopPetWin.showInactive();
+      }
+    }
+
+    if (this.promptMascotWin && !this.promptMascotWin.isDestroyed() && this.promptMascotWin.isVisible()) {
+      this.applyMascotTopmost(this.promptMascotWin);
+      this.promptMascotWin.setIgnoreMouseEvents(true, { forward: true });
+    }
+
+    if (this.mainWin && !this.mainWin.isDestroyed() && this.mainWin.isVisible()) {
+      if (process.platform === "darwin") {
+        app.focus({ steal: true });
+      }
+      this.mainWin.focus();
+    }
   }
 
   /**
@@ -140,10 +244,17 @@ export class WindowManager {
    * @returns 主界面窗口实例
    */
   showMainWindow(tab?: string): BrowserWindow {
+    this.hideHoverCard();
     if (this.mainWin && !this.mainWin.isDestroyed()) {
       if (this.mainWin.isMinimized()) this.mainWin.restore();
+      if (process.platform === "darwin") {
+        // 从非激活态 panel 浮窗或托盘唤起主界面时必须显式激活 NSApp，否则 macOS 可能停留在非 Key 状态导致 hover 与控件交互异常
+        app.focus({ steal: true });
+      }
       this.mainWin.show();
+      this.mainWin.moveTop();
       this.mainWin.focus();
+      this.diag("INFO", "显示并聚焦主界面", `tab=${tab || "current"} focused=${this.mainWin.isFocused()}`);
       if (tab) {
         this.mainWin.webContents.send("main:switch-tab", tab);
       }
@@ -171,6 +282,7 @@ export class WindowManager {
     });
 
     this.mainWin = win;
+    this.attachWindowDiagnostics("main", win);
     win.on("close", (e) => {
       if (!this.isQuitting) {
         e.preventDefault();
@@ -183,7 +295,11 @@ export class WindowManager {
     win.once("ready-to-show", () => {
       // 采用原生 macOS under-window 磨砂玻璃（NSVisualEffectView），保持窗口自身 100% 不透明以确保文字按钮锐利清晰
       win.setOpacity(1);
+      if (process.platform === "darwin") {
+        app.focus({ steal: true });
+      }
       win.show();
+      win.moveTop();
       win.focus();
       if (tab) {
         win.webContents.send("main:switch-tab", tab);
@@ -274,6 +390,7 @@ export class WindowManager {
         },
       });
       this.desktopPetWin = win;
+      this.attachWindowDiagnostics("desktopPet", win);
       win.on("closed", () => {
         this.desktopPetWin = null;
       });
@@ -325,6 +442,21 @@ export class WindowManager {
   }
 
   /**
+   * 为输入框吉祥物应用跨全屏空间置顶属性（不破坏「宿主切后台自动隐藏」语义，同时彻底解决 IDE 进入原生全屏后消失或被空间裁切的问题）。
+   * @param win 吉祥物窗口
+   * @returns 无返回值
+   */
+  private applyMascotTopmost(win: BrowserWindow): void {
+    win.setAlwaysOnTop(true, "screen-saver", 1);
+    if (process.platform === "darwin") {
+      win.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
+    }
+  }
+
+  /**
    * 同步输入框上方轻量像素吉祥物的创建、贴合坐标与显隐联动。
    * @param trackerSnap 最新的原生窗口追踪快照
    * @returns 无返回值
@@ -338,7 +470,7 @@ export class WindowManager {
       return;
     }
 
-    const { width, height } = this.computePetWindowSize(cfg.pet, cfg.scale, true);
+    const { width, height, petW } = this.computePetWindowSize(cfg.pet, cfg.scale, true);
     const host = trackerSnap
       ? selectTrackedHostWindow(trackerSnap, cfg.hostScope)
       : this.lastTrackedHost;
@@ -355,7 +487,19 @@ export class WindowManager {
 
     const hostKey = host.client === "antigravity-ide" ? "antigravity-ide" : "antigravity";
     const anchor = cfg.anchors[hostKey];
-    const targetPos = computeMascotPosition(host, anchor, width, height);
+    const rawPos = computeMascotPosition(host, anchor, width, height);
+    const hostDisplay = screen.getDisplayNearestPoint({
+      x: Math.round(host.x + host.width / 2),
+      y: Math.round(host.y + host.height / 2),
+    });
+    const db = hostDisplay.bounds;
+    const isHostFullScreen =
+      host.width >= db.width - 8 && host.height >= db.height - 48;
+    // 确保精灵本体始终落在当前屏幕可见边界内，不因全屏尺寸切换或右侧气泡留白被裁切
+    const targetPos = {
+      x: Math.round(Math.max(db.x, Math.min(rawPos.x, db.x + db.width - petW))),
+      y: Math.round(Math.max(db.y, Math.min(rawPos.y, db.y + db.height - height))),
+    };
 
     if (!this.promptMascotWin || this.promptMascotWin.isDestroyed()) {
       const win = new BrowserWindow({
@@ -380,11 +524,15 @@ export class WindowManager {
         },
       });
       this.promptMascotWin = win;
+      this.attachWindowDiagnostics("promptMascot", win);
+      this.lastMascotBoundsSig = `${targetPos.x},${targetPos.y},${width},${height}`;
+      this.lastMascotFullScreen = isHostFullScreen;
       win.on("closed", () => {
         this.promptMascotWin = null;
+        this.lastMascotBoundsSig = "";
       });
       win.once("ready-to-show", () => {
-        win.setAlwaysOnTop(true, "floating", 1);
+        this.applyMascotTopmost(win);
         win.setIgnoreMouseEvents(true, { forward: true });
         if (host.frontmost || cfg.forceAlwaysOnTop) {
           win.showInactive();
@@ -394,9 +542,14 @@ export class WindowManager {
       return;
     }
 
-    this.promptMascotWin.setContentSize(width, height);
-    if (!this.isDraggingMascot) {
-      this.promptMascotWin.setPosition(targetPos.x, targetPos.y, false);
+    // 仅在坐标或尺寸确实变化时原子更新 bounds，避免每帧重复 setContentSize/setPosition 引发全屏动画期裁切
+    const boundsSig = `${targetPos.x},${targetPos.y},${width},${height}`;
+    if (!this.isDraggingMascot && boundsSig !== this.lastMascotBoundsSig) {
+      this.lastMascotBoundsSig = boundsSig;
+      this.promptMascotWin.setBounds(
+        { x: targetPos.x, y: targetPos.y, width, height },
+        false,
+      );
     }
 
     // 当宿主窗口处于前台、开启强制置顶，或刚点击/拖拽吉祥物使本应用临时置前（且未切到主界面）时保持显示
@@ -412,11 +565,21 @@ export class WindowManager {
       (this.hoverCardWin?.isVisible() && this.activeHoverKind === "mascot") ||
       (isOwnFloatingFrontmost && this.promptMascotWin.isVisible());
     const shouldShow = host.visible && (host.frontmost || cfg.forceAlwaysOnTop || selfFocused);
+    const fullScreenToggled = isHostFullScreen !== this.lastMascotFullScreen;
+    this.lastMascotFullScreen = isHostFullScreen;
 
     if (shouldShow) {
-      this.promptMascotWin.setAlwaysOnTop(true, cfg.forceAlwaysOnTop ? "screen-saver" : "floating", 1);
-      if (!this.promptMascotWin.isVisible()) {
+      if (!this.promptMascotWin.isVisible() || fullScreenToggled) {
+        this.applyMascotTopmost(this.promptMascotWin);
         this.promptMascotWin.showInactive();
+        this.promptMascotWin.moveTop();
+        if (fullScreenToggled) {
+          this.diag(
+            "INFO",
+            `宿主切换${isHostFullScreen ? "全屏" : "窗口"}空间，已同步迁移输入框吉祥物`,
+            `bounds=${boundsSig}`,
+          );
+        }
       }
     } else if (this.promptMascotWin.isVisible()) {
       this.promptMascotWin.hide();
@@ -449,7 +612,13 @@ export class WindowManager {
   movePetWindow(kind: "desktop" | "mascot", x: number, y: number): void {
     const win = kind === "desktop" ? this.desktopPetWin : this.promptMascotWin;
     if (!win || win.isDestroyed()) return;
-    win.setPosition(Math.round(x), Math.round(y), false);
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    win.setPosition(rx, ry, false);
+    if (kind === "mascot") {
+      const b = win.getBounds();
+      this.lastMascotBoundsSig = `${rx},${ry},${b.width},${b.height}`;
+    }
   }
 
   /**
@@ -477,13 +646,14 @@ export class WindowManager {
       return;
     }
 
-    // 浮卡当前已显示，或刚刚因本次点击宠物触发 blur 收起（260ms 内），则执行收起防抖，不重复弹出
+    // 浮卡当前已显示，或刚刚因本次点击宠物触发 blur 收起（420ms 内，覆盖 280ms 双击判定窗），则执行收起防抖，不重复弹出
     const recentlyClosedByBlur =
-      Date.now() - this.hoverCardBlurredAt < 260 && this.activeHoverKind === kind;
+      Date.now() - this.hoverCardBlurredAt < 420 && this.activeHoverKind === kind;
     if (
       (this.hoverCardWin && !this.hoverCardWin.isDestroyed() && this.hoverCardWin.isVisible() && this.activeHoverKind === kind) ||
       recentlyClosedByBlur
     ) {
+      this.diag("INFO", "单击宠物收起指标浮卡", `kind=${kind} byBlur=${recentlyClosedByBlur}`);
       this.hideHoverCard();
       return;
     }
@@ -579,7 +749,12 @@ export class WindowManager {
    */
   private showHoverCardNear(kind: "desktop" | "mascot"): void {
     const rect = this.computeHoverCardRect(kind, 318, this.hoverCardHeight);
-    if (!rect) return;
+    if (!rect) {
+      this.diag("WARN", "尝试弹出指标浮卡但锚点宠物不可见", `kind=${kind}`);
+      return;
+    }
+
+    this.hoverCardOpenedAt = Date.now();
 
     if (!this.hoverCardWin || this.hoverCardWin.isDestroyed()) {
       const win = new BrowserWindow({
@@ -603,16 +778,24 @@ export class WindowManager {
         },
       });
       this.hoverCardWin = win;
+      this.attachWindowDiagnostics("hoverCard", win);
       win.on("closed", () => {
         this.hoverCardWin = null;
       });
       win.on("blur", () => {
+        // 刚弹出 350ms 内的 macOS panel 焦点过渡抖动不自动隐藏，防止单击宠物后浮卡闪现即消失
+        const elapsed = Date.now() - this.hoverCardOpenedAt;
+        if (elapsed < 350) {
+          this.diag("INFO", "忽略指标浮卡弹出初期焦点抖动 blur", `elapsed=${elapsed}ms`);
+          return;
+        }
         if (!win.isDestroyed() && win.isVisible()) {
           this.hoverCardBlurredAt = Date.now();
           win.hide();
         }
       });
       win.once("ready-to-show", () => {
+        this.hoverCardOpenedAt = Date.now();
         const latestRect = this.computeHoverCardRect(this.activeHoverKind, 318, this.hoverCardHeight);
         if (latestRect) {
           win.setBounds(latestRect, false);
@@ -625,7 +808,9 @@ export class WindowManager {
           });
         }
         win.show();
+        win.moveTop();
         win.focus();
+        this.diag("INFO", "首次弹出指标浮卡", `kind=${kind} rect=${rect.x},${rect.y},${rect.width}x${rect.height}`);
       });
       this.loadPage(win, "hover-card.html");
     } else {
@@ -640,7 +825,9 @@ export class WindowManager {
       if (!this.hoverCardWin.isVisible()) {
         this.hoverCardWin.show();
       }
+      this.hoverCardWin.moveTop();
       this.hoverCardWin.focus();
+      this.diag("INFO", "重新弹出指标浮卡", `kind=${kind} rect=${rect.x},${rect.y},${rect.width}x${rect.height}`);
     }
   }
 

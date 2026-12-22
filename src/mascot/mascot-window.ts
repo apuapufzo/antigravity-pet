@@ -8,7 +8,7 @@
  */
 
 import { SpriteAnimator } from "../shared/animator";
-import { getBridge } from "../shared/bridge";
+import { getBridge, installRendererErrorReporter } from "../shared/bridge";
 import type {
   AppConfig,
   PersonaBubblePayload,
@@ -20,6 +20,7 @@ import { STATE_COLORS, STATE_LABELS } from "../shared/tool-labels";
 
 const DRAG_THRESHOLD = 4;
 const bridge = getBridge();
+installRendererErrorReporter("mascot");
 const canvas = document.getElementById("mascot-canvas") as HTMLCanvasElement;
 const bubbleEl = document.getElementById("mini-bubble") as HTMLDivElement;
 const dotEl = document.getElementById("mini-dot") as HTMLSpanElement;
@@ -38,6 +39,18 @@ let latestState: PetStatePayload = {
   updatedAt: Date.now(),
 };
 let hideTimer: number | null = null;
+let mouseEventsIgnored = true;
+
+/**
+ * 同步输入框吉祥物浮窗的鼠标穿透状态（去重避免重复 IPC）。
+ * @param ignore 是否开启穿透
+ * @returns 无返回值
+ */
+function setMouseIgnore(ignore: boolean): void {
+  if (mouseEventsIgnored === ignore) return;
+  mouseEventsIgnored = ignore;
+  void bridge.setIgnoreMouseEvents("mascot", ignore);
+}
 
 /**
  * 调整紧凑气泡位置紧贴精灵右侧。
@@ -147,7 +160,7 @@ function bindInteractions(): void {
     lastPlainClickAt = 0;
     if (wasDragging) {
       void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
-      void bridge.setIgnoreMouseEvents("mascot", true);
+      setMouseIgnore(true);
     }
   };
 
@@ -170,6 +183,10 @@ function bindInteractions(): void {
   });
 
   window.addEventListener("mousemove", (e) => {
+    if (pointerDown && e.buttons === 0) {
+      resetPointerState();
+      return;
+    }
     if (!pointerDown || !posReady) return;
     const dx = e.screenX - startScreenX;
     const dy = e.screenY - startScreenY;
@@ -237,13 +254,19 @@ function bindInteractions(): void {
   });
 
   canvas.addEventListener("mouseenter", () => {
-    void bridge.setIgnoreMouseEvents("mascot", false);
+    setMouseIgnore(false);
     renderBubble(latestState, true);
+  });
+
+  canvas.addEventListener("mousemove", () => {
+    if (mouseEventsIgnored) {
+      setMouseIgnore(false);
+    }
   });
 
   canvas.addEventListener("mouseleave", () => {
     if (!dragging) {
-      void bridge.setIgnoreMouseEvents("mascot", true);
+      setMouseIgnore(true);
     }
   });
 

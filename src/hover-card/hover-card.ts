@@ -4,7 +4,7 @@
  * 并自动根据实际渲染高度通知主进程调整窗口尺寸，保证所有条目完整对齐展示。
  */
 
-import { getBridge } from "../shared/bridge";
+import { getBridge, installRendererErrorReporter } from "../shared/bridge";
 import type {
   AppConfig,
   CompanionGrowthSnapshot,
@@ -14,6 +14,7 @@ import type {
 import { STATE_COLORS, STATE_LABELS } from "../shared/tool-labels";
 
 const bridge = getBridge();
+installRendererErrorReporter("hover-card");
 const cardEl = document.getElementById("hover-card") as HTMLDivElement;
 const dotEl = document.getElementById("hc-dot") as HTMLSpanElement;
 const stateEl = document.getElementById("hc-state") as HTMLSpanElement;

@@ -5454,3 +5454,145 @@ html[data-theme="dark"] .upd-cancel-btn {
   color: #fca5a5;
   border-color: rgba(248, 113, 113, 0.36);
 }
+
+/* ============================================================================
+ * 运行监测与实时诊断日志（右上角入口按钮 + 二级弹窗）
+ * ============================================================================ */
+
+.page-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.diag-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.diag-entry-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+.diag-entry-dot.warn {
+  background: #f59e0b;
+}
+
+.diag-entry-dot.err {
+  background: #ef4444;
+}
+
+.diag-modal {
+  width: min(640px, 94vw);
+}
+
+.diag-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.diag-modal-log {
+  max-height: 230px;
+  min-height: 120px;
+}
+
+.version-pill.diag-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #15803d;
+}
+
+html[data-theme="dark"] .version-pill.diag-ok {
+  color: #4ade80;
+}
+
+.version-pill.diag-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+html[data-theme="dark"] .version-pill.diag-warn {
+  color: #fbbf24;
+}
+
+.version-pill.diag-err {
+  background: rgba(239, 68, 68, 0.15);
+  color: #b91c1c;
+}
+
+html[data-theme="dark"] .version-pill.diag-err {
+  color: #f87171;
+}
+
+.diag-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.diag-stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+html[data-theme="dark"] .diag-stat-item {
+  background: rgba(15, 23, 42, 0.38);
+}
+
+.diag-stat-label {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.diag-stat-val {
+  font-family: "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.diag-log-preview {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--text-sub);
+  font-family: "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 132px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+
+html[data-theme="dark"] .diag-log-preview {
+  background: rgba(8, 13, 26, 0.56);
+  color: #cbd5e1;
+}
+
+.diag-path-text {
+  font-family: "SF Mono", Menlo, monospace;
+  font-size: 11.5px;
+}
+
+@media (max-width: 720px) {
+  .diag-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

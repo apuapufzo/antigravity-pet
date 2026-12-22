@@ -11,6 +11,8 @@ import type {
   CallHistoryEntry,
   CompanionGrowthSnapshot,
   CustomBackgroundMeta,
+  DiagnosticLevel,
+  DiagnosticsSummary,
   DispatchTaskRequest,
   DispatchTaskResult,
   EnvironmentStatus,
@@ -123,6 +125,18 @@ export interface AgyPetAPI {
   openUpdateReleasePage: () => Promise<void>;
   ignoreUpdateVersion: (version: string) => Promise<UpdateStatusSnapshot>;
 
+  getDiagnosticsSummary: () => Promise<DiagnosticsSummary>;
+  openDiagnosticsLog: () => Promise<{ ok: boolean; error?: string }>;
+  revealDiagnosticsLog: () => Promise<void>;
+  clearDiagnosticsLog: () => Promise<DiagnosticsSummary>;
+  recoverFloatingWindows: () => Promise<DiagnosticsSummary>;
+  reportDiagnostic: (
+    level: DiagnosticLevel,
+    scope: string,
+    message: string,
+    detail?: string,
+  ) => void;
+
   onStateUpdate: (cb: (payload: PetStatePayload) => void) => () => void;
   onPersonaBubble: (cb: (payload: PersonaBubblePayload) => void) => () => void;
   onConfigUpdate: (cb: (cfg: AppConfig) => void) => () => void;
@@ -152,4 +166,29 @@ export function getBridge(): AgyPetAPI {
     throw new Error("未检测到 agyPetAPI 预加载桥接对象");
   }
   return window.agyPetAPI;
+}
+
+/**
+ * 为当前渲染窗口安装全局未捕获异常与 Promise 拒绝监听，自动上报到主进程诊断日志。
+ * @param scope 窗口域名称（如 dashboard / pet / hover-card / reminder）
+ * @returns 无返回值
+ */
+export function installRendererErrorReporter(scope: string): void {
+  const report = (msg: string, detail?: string): void => {
+    try {
+      window.agyPetAPI?.reportDiagnostic?.("ERROR", scope, msg, detail);
+    } catch {
+      // 上报失败不应引发二次异常
+    }
+  };
+  window.addEventListener("error", (e) => {
+    const loc = e.filename ? `${e.filename}:${e.lineno}:${e.colno}` : "";
+    report(e.message || "未捕获脚本错误", e.error?.stack || loc);
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e.reason;
+    const msg = r instanceof Error ? r.message : String(r ?? "未知 Promise 拒绝");
+    const stack = r instanceof Error ? r.stack : undefined;
+    report(`未处理异步拒绝: ${msg}`, stack);
+  });
 }

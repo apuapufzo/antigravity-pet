@@ -37,6 +37,7 @@ import {
 import { parseAgyModelsOutput } from "../electron/task-dispatcher";
 import { groupAvailableModels } from "../src/dispatch/dispatch-window";
 import { createDefaultConfig, mergeConfig } from "../electron/config";
+import { DiagnosticsLogger, sanitizeDiagnosticText } from "../electron/diagnostics";
 import { computeNextTriggerAt, MAX_CATCHUP_DELAY_MS, ReminderStore } from "../electron/reminders";
 import {
   AppUpdater,
@@ -974,6 +975,50 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     expect(fallbackDmg?.downloadUrl).toBe(
       "https://github.com/apuapufzo/antigravity-pet/releases/download/v1.0.2/Antigravity%20Pet-1.0.2-arm64.dmg",
     );
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("实时诊断日志引擎应脱敏主目录路径、支持自动轮转与计数清空", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-diag-"));
+    const logPath = path.join(tmpDir, "logs", "app.log");
+
+    // 1. 路径脱敏验证
+    const fakeHome = "/Users/demo-user";
+    expect(sanitizeDiagnosticText("读取 /Users/demo-user/.antigravity-pet/config.json 失败\n第二行", fakeHome)).toBe(
+      "读取 ~/.antigravity-pet/config.json 失败 \\n 第二行",
+    );
+
+    // 2. 写入、统计与超限轮转（设小阈值 220 字节触发轮转）
+    const logger = new DiagnosticsLogger({
+      logFilePath: logPath,
+      maxBytes: 220,
+      homeDir: fakeHome,
+    });
+    logger.info("main", "应用启动", "/Users/demo-user/test");
+    logger.warn("event-loop", "主进程事件循环卡顿 310ms");
+    logger.error("ipc", "保存配置异常", "EACCES");
+    await logger.flushAsync();
+
+    const s1 = logger.getSummary();
+    expect(s1.warnCount).toBe(1);
+    expect(s1.errorCount).toBe(1);
+    expect(s1.lastError).toContain("[ipc]");
+    expect(s1.recentLines.some((l) => l.includes("~/test"))).toBe(true);
+    expect(s1.recentLines.some((l) => l.includes("demo-user"))).toBe(false);
+
+    // 继续写入触发 .1 轮转
+    logger.info("health", "A".repeat(180));
+    await logger.flushAsync();
+    logger.info("health", "B".repeat(180));
+    await logger.flushAsync();
+    expect(fs.existsSync(`${logPath}.1`)).toBe(true);
+
+    // 3. 清空重置
+    const cleared = logger.clear();
+    expect(cleared.errorCount).toBe(0);
+    expect(cleared.warnCount).toBe(0);
+    expect(fs.existsSync(`${logPath}.1`)).toBe(false);
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });

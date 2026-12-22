@@ -425,6 +425,24 @@ export interface UpdateStatusSnapshot {
   };
 }
 
+/** 诊断日志级别 */
+export type DiagnosticLevel = "INFO" | "WARN" | "ERROR";
+
+/** 运行健康监测与诊断日志摘要 */
+export interface DiagnosticsSummary {
+  logFilePath: string;
+  logDisplayPath: string;
+  logSizeBytes: number;
+  uptimeSeconds: number;
+  rssMb: number;
+  stallCount: number;
+  maxLagMs: number;
+  warnCount: number;
+  errorCount: number;
+  lastError?: string;
+  recentLines: string[];
+}
+
 /** 全局持久化配置（~/.antigravity-pet/config.json） */
 export interface AppConfig {
   version: number;

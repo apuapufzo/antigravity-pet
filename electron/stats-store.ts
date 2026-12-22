@@ -674,6 +674,8 @@ export class StatsStore {
   private growthMemo: CompanionGrowthSnapshot | null = null;
   private cacheSaveTimer: NodeJS.Timeout | null = null;
   private cacheDirty = false;
+  private hookCallsSaveTimer: NodeJS.Timeout | null = null;
+  private hookCallsDirty = false;
   private isScanning = false;
   private isScanningSpecific = false;
 
@@ -717,7 +719,7 @@ export class StatsStore {
     this.mergedMemo = null;
     this.roleMapMemo = null;
     this.growthMemo = null;
-    this.saveHookCalls();
+    this.scheduleSaveHookCalls();
   }
 
   /**
@@ -1521,14 +1523,50 @@ export class StatsStore {
   }
 
   /**
-   * 原子写入 Hook 调用记录。
+   * 防抖异步落盘 Hook 调用记录（3 秒合并一次，避免高频 Hook 同步写 300KB JSON 阻塞主线程）。
    * @returns 无返回值
    */
-  private saveHookCalls(): void {
+  private scheduleSaveHookCalls(): void {
+    this.hookCallsDirty = true;
+    if (this.hookCallsSaveTimer) return;
+    this.hookCallsSaveTimer = setTimeout(() => {
+      this.hookCallsSaveTimer = null;
+      void this.flushHookCallsAsync();
+    }, 3_000);
+  }
+
+  /**
+   * 异步原子写入 Hook 调用记录。
+   * @returns Promise<void>
+   */
+  private async flushHookCallsAsync(): Promise<void> {
+    if (!this.hookCallsDirty) return;
+    this.hookCallsDirty = false;
+    try {
+      await fs.promises.mkdir(APP_DATA_DIR, { recursive: true });
+      const tmp = `${CALL_HISTORY_PATH}.tmp`;
+      await fs.promises.writeFile(tmp, JSON.stringify(this.hookCalls), "utf8");
+      await fs.promises.rename(tmp, CALL_HISTORY_PATH);
+    } catch {
+      // 忽略磁盘写入异常
+    }
+  }
+
+  /**
+   * 退出前同步原子写入 Hook 调用记录。
+   * @returns 无返回值
+   */
+  private saveHookCallsSync(): void {
+    if (this.hookCallsSaveTimer) {
+      clearTimeout(this.hookCallsSaveTimer);
+      this.hookCallsSaveTimer = null;
+    }
+    if (!this.hookCallsDirty) return;
+    this.hookCallsDirty = false;
     try {
       fs.mkdirSync(APP_DATA_DIR, { recursive: true });
       const tmp = `${CALL_HISTORY_PATH}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.hookCalls, null, 2), "utf8");
+      fs.writeFileSync(tmp, JSON.stringify(this.hookCalls), "utf8");
       fs.renameSync(tmp, CALL_HISTORY_PATH);
     } catch {
       // 忽略磁盘写入异常
@@ -1586,6 +1624,7 @@ export class StatsStore {
    * @returns 无返回值
    */
   flushCacheSync(): void {
+    this.saveHookCallsSync();
     if (this.cacheSaveTimer) {
       clearTimeout(this.cacheSaveTimer);
       this.cacheSaveTimer = null;

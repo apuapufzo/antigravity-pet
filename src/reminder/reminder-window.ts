@@ -3,10 +3,11 @@
  * 展示在桌宠上方，常驻直至用户点选「知道了」或「5 分钟后」，支持多条并发队列依次处理。
  */
 
-import { getBridge } from "../shared/bridge";
+import { getBridge, installRendererErrorReporter } from "../shared/bridge";
 import type { ActiveReminderAlert, ReminderRepeat } from "../shared/protocol";
 
 const bridge = getBridge();
+installRendererErrorReporter("reminder");
 
 const cardEl = document.getElementById("rem-card") as HTMLDivElement;
 const countPillEl = document.getElementById("rem-count-pill") as HTMLSpanElement;

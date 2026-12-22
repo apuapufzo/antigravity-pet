@@ -7,7 +7,7 @@
  */
 
 import { SpriteAnimator } from "../shared/animator";
-import { getBridge } from "../shared/bridge";
+import { getBridge, installRendererErrorReporter } from "../shared/bridge";
 import type {
   AppConfig,
   PersonaBubblePayload,
@@ -33,6 +33,7 @@ const TASK_STATES = new Set<PetStateName>([
 ]);
 
 const bridge = getBridge();
+installRendererErrorReporter("pet");
 const canvas = document.getElementById("pet-canvas") as HTMLCanvasElement;
 const bubbleEl = document.getElementById("state-bubble") as HTMLDivElement;
 const bubbleDot = document.getElementById("bubble-dot") as HTMLSpanElement;
@@ -54,6 +55,18 @@ let latestState: PetStatePayload = {
 let bubbleHideTimer: number | null = null;
 let lastBubbleKey = "";
 let activeWellnessInteractive = false;
+let mouseEventsIgnored = true;
+
+/**
+ * 同步桌面宠物浮窗的鼠标穿透状态（去重避免重复 IPC）。
+ * @param ignore 是否开启穿透
+ * @returns 无返回值
+ */
+function setMouseIgnore(ignore: boolean): void {
+  if (mouseEventsIgnored === ignore) return;
+  mouseEventsIgnored = ignore;
+  void bridge.setIgnoreMouseEvents("desktop", ignore);
+}
 
 /**
  * 计算并更新气泡的水平锚点（紧贴宠物像素右侧）。
@@ -113,7 +126,7 @@ function clearBubbleInteractiveMode(): void {
   bubbleEl.classList.remove("interactive", "multiline");
   bubbleEl.title = "";
   if (wasInteractive) {
-    void bridge.setIgnoreMouseEvents("desktop", true);
+    setMouseIgnore(true);
   }
 }
 
@@ -304,7 +317,7 @@ function bindInteractions(): void {
     }
     if (wasDragging) {
       void bridge.movePetWindow("desktop", lastTargetX, lastTargetY, true);
-      void bridge.setIgnoreMouseEvents("desktop", true);
+      setMouseIgnore(true);
     }
   };
 
@@ -327,6 +340,11 @@ function bindInteractions(): void {
   });
 
   window.addEventListener("mousemove", (e) => {
+    // 若鼠标按键已在窗口外释放却漏掉 mouseup，及时自愈清理拖拽状态，避免后续点击卡死
+    if (pointerDown && e.buttons === 0) {
+      resetPointerState();
+      return;
+    }
     if (!pointerDown || !posReady) return;
     const dx = e.screenX - startScreenX;
     const dy = e.screenY - startScreenY;
@@ -410,25 +428,32 @@ function bindInteractions(): void {
   });
 
   canvas.addEventListener("mouseenter", () => {
-    void bridge.setIgnoreMouseEvents("desktop", false);
+    setMouseIgnore(false);
     showBubble(latestState, true);
+  });
+
+  // 兜底：若 macOS 睡眠唤醒后丢了首次 mouseenter，mousemove 命中画布时立刻恢复可点击态
+  canvas.addEventListener("mousemove", () => {
+    if (mouseEventsIgnored) {
+      setMouseIgnore(false);
+    }
   });
 
   canvas.addEventListener("mouseleave", () => {
     if (!dragging) {
-      void bridge.setIgnoreMouseEvents("desktop", true);
+      setMouseIgnore(true);
     }
   });
 
   // 健康关怀可回应气泡：仅在 interactive 态下允许轻点回应，离开后立刻恢复桌面穿透
   bubbleEl.addEventListener("mouseenter", () => {
     if (activeWellnessInteractive) {
-      void bridge.setIgnoreMouseEvents("desktop", false);
+      setMouseIgnore(false);
     }
   });
   bubbleEl.addEventListener("mouseleave", () => {
     if (!dragging) {
-      void bridge.setIgnoreMouseEvents("desktop", true);
+      setMouseIgnore(true);
     }
   });
   bubbleEl.addEventListener("click", (e) => {
