@@ -117,6 +117,14 @@ export function createDefaultConfig(): AppConfig {
       bgPosY: 50,
       bgBlur: 0,
     },
+    themeSync: {
+      enabled: false,
+      syncAccent: true,
+      homeWallpaperMode: "follow",
+      composerStyle: "tinted",
+      syncChatWallpaper: false,
+      chatWallpaperOpacity: 0.1,
+    },
     update: {
       autoCheck: true,
       ignoredVersion: "",
@@ -255,6 +263,37 @@ export function mergeConfig(base: AppConfig, incoming: Partial<AppConfig> | null
         typeof incoming.ui?.bgBlur === "number"
           ? Math.max(0, Math.min(24, incoming.ui.bgBlur))
           : base.ui.bgBlur,
+    },
+    themeSync: {
+      enabled:
+        typeof incoming.themeSync?.enabled === "boolean"
+          ? incoming.themeSync.enabled
+          : base.themeSync.enabled,
+      syncAccent:
+        typeof incoming.themeSync?.syncAccent === "boolean"
+          ? incoming.themeSync.syncAccent
+          : base.themeSync.syncAccent,
+      homeWallpaperMode:
+        incoming.themeSync?.homeWallpaperMode === "follow" ||
+        incoming.themeSync?.homeWallpaperMode === "starlight" ||
+        incoming.themeSync?.homeWallpaperMode === "none"
+          ? incoming.themeSync.homeWallpaperMode
+          : base.themeSync.homeWallpaperMode,
+      composerStyle:
+        incoming.themeSync?.composerStyle === "tinted" ||
+        incoming.themeSync?.composerStyle === "classic" ||
+        incoming.themeSync?.composerStyle === "frosted"
+          ? incoming.themeSync.composerStyle
+          : base.themeSync.composerStyle,
+      syncChatWallpaper:
+        typeof incoming.themeSync?.syncChatWallpaper === "boolean"
+          ? incoming.themeSync.syncChatWallpaper
+          : base.themeSync.syncChatWallpaper,
+      chatWallpaperOpacity:
+        typeof incoming.themeSync?.chatWallpaperOpacity === "number" &&
+        Number.isFinite(incoming.themeSync.chatWallpaperOpacity)
+          ? Math.max(0.04, Math.min(0.25, Math.round(incoming.themeSync.chatWallpaperOpacity * 100) / 100))
+          : base.themeSync.chatWallpaperOpacity,
     },
     update: {
       autoCheck:

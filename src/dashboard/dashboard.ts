@@ -27,7 +27,10 @@ import type {
   DoubleClickAction,
   EnvironmentStatus,
   HostAnchorOffset,
+  HostComposerStyle,
+  HostHomeWallpaperMode,
   HostScope,
+  HostThemeSyncStatus,
   MetricsSnapshot,
   PetLibraryItem,
   PetStateName,
@@ -60,6 +63,7 @@ let pmLoadedId = "";
 let petGridLibrarySig = "";
 let simulatedState: PetStateName = "idle";
 let persistTimer: number | null = null;
+let themeSyncStatusRefreshTimer: number | null = null;
 let activeAnchorClient: "antigravity" | "antigravity-ide" = "antigravity";
 
 let selDpHostScope: CustomSelect;
@@ -77,6 +81,8 @@ let selApprovalTimeout: CustomSelect;
 let selWellnessMode: CustomSelect;
 let selWellnessInterval: CustomSelect;
 let selReminderRepeat: CustomSelect;
+let selTsHomeMode: CustomSelect;
+let selTsComposerStyle: CustomSelect;
 let remDatePicker: PixelDatePicker;
 let remTimePicker: PixelTimePicker;
 let quietRangePickers: PixelTimePicker[] = [];
@@ -512,6 +518,7 @@ function switchTab(tab: string): void {
   }
   if (tab === "settings") {
     void refreshDiagnosticsPanel();
+    void refreshThemeSyncStatus();
   }
 }
 
@@ -525,6 +532,15 @@ async function persistConfig(): Promise<void> {
   syncFormFromConfig();
   if (activeTab === "desktop-pet" || activeTab === "prompt-mascot") {
     void refreshPreviews();
+  }
+  if (activeTab === "settings" && config.themeSync?.enabled) {
+    if (themeSyncStatusRefreshTimer !== null) {
+      window.clearTimeout(themeSyncStatusRefreshTimer);
+    }
+    themeSyncStatusRefreshTimer = window.setTimeout(() => {
+      themeSyncStatusRefreshTimer = null;
+      void refreshThemeSyncStatus();
+    }, 520);
   }
 }
 
@@ -865,6 +881,7 @@ function syncFormFromConfig(): void {
   // 主界面外观与背景设置
   applyDashboardAppearance(config.ui);
   void refreshExtractedPalette(config.ui, false);
+  syncThemeSyncForm();
   updateUi?.syncAutoCheckToggle(config.update?.autoCheck !== false);
 
   // 宠物选角网格（仅在宠物库变动时重建缩略图，平时只切换 selected 类避免反复解码大图）
@@ -2079,6 +2096,54 @@ function initCustomSelects(): void {
   });
   selReminderRepeat.setValue("none");
 
+  selTsHomeMode = new CustomSelect({
+    container: byId("ts-home-mode"),
+    options: [
+      { value: "follow", label: "跟随当前皮肤与自定义壁纸（默认皮肤=纯净光晕）" },
+      { value: "starlight", label: "固定使用联名像素天际（浅色晴空暖阳 / 深色新月星河）" },
+      { value: "none", label: "首页无壁纸（纯色底面 + 仅同步配色与语法高亮）" },
+    ],
+    onChange: (val) => {
+      if (!config) return;
+      const mode: HostHomeWallpaperMode =
+        val === "starlight" || val === "none" ? val : "follow";
+      config.themeSync = {
+        ...config.themeSync,
+        homeWallpaperMode: mode,
+      };
+      void persistConfig().then(() => {
+        if (config?.themeSync.enabled) {
+          window.setTimeout(() => void refreshThemeSyncStatus(), 520);
+        }
+      });
+    },
+  });
+  selTsHomeMode.setValue("follow");
+
+  selTsComposerStyle = new CustomSelect({
+    container: byId("ts-composer-style"),
+    options: [
+      { value: "tinted", label: "柔和主题染色（淡主题色调底面 + 协调边框，推荐）" },
+      { value: "classic", label: "纯净经典（清晰不透明底面 + 柔和淡线）" },
+      { value: "frosted", label: "轻透玻璃（微透卡片底色，隐约透出背景与壁纸）" },
+    ],
+    onChange: (val) => {
+      if (!config) return;
+      const style: HostComposerStyle =
+        val === "classic" || val === "frosted" ? val : "tinted";
+      config.themeSync = {
+        ...config.themeSync,
+        composerStyle: style,
+      };
+      void persistConfig().then(() => {
+        if (config?.themeSync.enabled) {
+          window.setTimeout(() => void refreshThemeSyncStatus(), 520);
+        }
+      });
+    },
+  });
+  selTsComposerStyle.setValue("tinted");
+
   const initDt = formatDateAndTimeInputs(new Date(Date.now() + 30 * 60_000));
   remDatePicker = new PixelDatePicker({
     container: byId("rem-input-date"),
@@ -3253,6 +3318,80 @@ function bindEvents(): void {
   bindUiSlider("ui-win-opacity", "windowOpacity");
   bindUiSlider("ui-bg-blur", "bgBlur");
 
+  // ── 联名主题同步至 Antigravity 客户端控件 ──
+  byId<HTMLInputElement>("ts-enabled").addEventListener("change", async (e) => {
+    if (!config) return;
+    const enabled = (e.target as HTMLInputElement).checked;
+    config.themeSync = {
+      ...config.themeSync,
+      enabled,
+    };
+    await persistConfig();
+    if (enabled) {
+      const status = await bridge.syncHostThemeNow();
+      renderThemeSyncStatus(status);
+    } else {
+      await refreshThemeSyncStatus();
+    }
+  });
+
+  byId<HTMLInputElement>("ts-sync-accent").addEventListener("change", (e) => {
+    if (!config) return;
+    config.themeSync = {
+      ...config.themeSync,
+      syncAccent: (e.target as HTMLInputElement).checked,
+    };
+    void persistConfig().then(() => {
+      if (config?.themeSync.enabled) {
+        window.setTimeout(() => void refreshThemeSyncStatus(), 520);
+      }
+    });
+  });
+
+  byId<HTMLInputElement>("ts-sync-chat").addEventListener("change", (e) => {
+    if (!config) return;
+    config.themeSync = {
+      ...config.themeSync,
+      syncChatWallpaper: (e.target as HTMLInputElement).checked,
+    };
+    void persistConfig().then(() => {
+      if (config?.themeSync.enabled) {
+        window.setTimeout(() => void refreshThemeSyncStatus(), 520);
+      }
+    });
+  });
+
+  byId<HTMLInputElement>("ts-chat-opacity").addEventListener("input", (e) => {
+    if (!config) return;
+    const val = Number((e.target as HTMLInputElement).value);
+    config.themeSync = {
+      ...config.themeSync,
+      chatWallpaperOpacity: val,
+    };
+    byId<HTMLSpanElement>("ts-chat-opacity-val").textContent = `${Math.round(val * 100)}%`;
+    schedulePersistConfig();
+  });
+
+  byId("btn-ts-sync").addEventListener("click", async () => {
+    const btn = byId<HTMLButtonElement>("btn-ts-sync");
+    btn.disabled = true;
+    btn.textContent = "同步中…";
+    try {
+      const status = await bridge.syncHostThemeNow();
+      renderThemeSyncStatus(status);
+      btn.textContent = status.error ? "同步失败" : "已同步 ✓";
+    } finally {
+      window.setTimeout(() => {
+        btn.textContent = "重新同步";
+        btn.disabled = !(config?.themeSync?.enabled ?? false);
+      }, 1000);
+    }
+  });
+
+  byId("btn-ts-open").addEventListener("click", () => {
+    void bridge.openHostThemeDir();
+  });
+
   darkMediaQuery.addEventListener("change", () => {
     if (config && (config.ui?.theme ?? "system") === "system") {
       applyDashboardAppearance(config.ui);
@@ -3366,6 +3505,111 @@ async function refreshDiagnosticsPanel(): Promise<void> {
   try {
     const summary = await bridge.getDiagnosticsSummary();
     renderDiagnosticsSummary(summary);
+  } catch {
+    // 忽略异常
+  }
+}
+
+/**
+ * 将内存中的 themeSync 配置同步到「应用设置」联名主题同步面板控件。
+ * @returns 无返回值
+ */
+function syncThemeSyncForm(): void {
+  if (!config) return;
+  const ts = config.themeSync ?? {
+    enabled: false,
+    syncAccent: true,
+    homeWallpaperMode: "follow" as HostHomeWallpaperMode,
+    composerStyle: "tinted" as HostComposerStyle,
+    syncChatWallpaper: false,
+    chatWallpaperOpacity: 0.1,
+  };
+  const enabledEl = byId<HTMLInputElement>("ts-enabled");
+  const accentEl = byId<HTMLInputElement>("ts-sync-accent");
+  const chatEl = byId<HTMLInputElement>("ts-sync-chat");
+  const opacityEl = byId<HTMLInputElement>("ts-chat-opacity");
+  const subPanel = byId<HTMLDivElement>("ts-sub-panel");
+  const opacityRow = byId<HTMLDivElement>("ts-chat-opacity-row");
+  const syncBtn = byId<HTMLButtonElement>("btn-ts-sync");
+
+  enabledEl.checked = ts.enabled;
+  accentEl.checked = ts.syncAccent;
+  accentEl.disabled = !ts.enabled;
+  selTsHomeMode.setValue(ts.homeWallpaperMode);
+  selTsComposerStyle.setValue(ts.composerStyle ?? "tinted");
+  chatEl.checked = ts.syncChatWallpaper;
+  chatEl.disabled = !ts.enabled;
+  opacityEl.value = String(ts.chatWallpaperOpacity);
+  opacityEl.disabled = !ts.enabled || !ts.syncChatWallpaper;
+  byId<HTMLSpanElement>("ts-chat-opacity-val").textContent = `${Math.round(ts.chatWallpaperOpacity * 100)}%`;
+  updateRangeTrackFill(opacityEl);
+
+  subPanel.classList.toggle("disabled", !ts.enabled);
+  opacityRow.classList.toggle("disabled", !ts.enabled || !ts.syncChatWallpaper);
+  syncBtn.disabled = !ts.enabled;
+}
+
+/**
+ * 渲染联名主题插件磁盘状态胶囊与底部状态文案。
+ * @param status 联名主题同步状态快照
+ * @returns 无返回值
+ */
+function renderThemeSyncStatus(status: HostThemeSyncStatus): void {
+  const pill = byId<HTMLSpanElement>("ts-status-pill");
+  const textEl = byId<HTMLSpanElement>("ts-status-text");
+  const apBox = byId<HTMLDivElement>("ts-accent-preview");
+  const enabled = config?.themeSync?.enabled ?? false;
+
+  if (status.installed && status.syncedLightAccent && status.syncedDarkAccent) {
+    apBox.hidden = false;
+    byId<HTMLSpanElement>("ts-ap-light-dot").style.background = status.syncedLightAccent;
+    byId<HTMLElement>("ts-ap-light-hex").textContent = status.syncedLightAccent;
+    byId<HTMLSpanElement>("ts-ap-dark-dot").style.background = status.syncedDarkAccent;
+    byId<HTMLElement>("ts-ap-dark-hex").textContent = status.syncedDarkAccent;
+  } else {
+    apBox.hidden = true;
+  }
+
+  if (status.error) {
+    pill.textContent = "同步异常";
+    pill.className = "version-pill diag-err";
+    textEl.textContent = `同步失败：${status.error}`;
+    return;
+  }
+
+  if (status.installed) {
+    const timeStr = status.lastSyncedAt
+      ? new Date(status.lastSyncedAt).toLocaleTimeString("zh-CN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        })
+      : "";
+    if (enabled) {
+      pill.textContent = "已开启同步";
+      pill.className = "version-pill diag-ok";
+      textEl.textContent = `壁纸：${status.activeHomeWallpaper}${timeStr ? ` · 同步于 ${timeStr}` : ""}`;
+    } else {
+      pill.textContent = "未启用";
+      pill.className = "version-pill ts-pill-off";
+      textEl.textContent = "关闭总开关即可自动清理联名插件";
+    }
+    return;
+  }
+
+  pill.textContent = "未启用";
+  pill.className = "version-pill ts-pill-off";
+  textEl.textContent = "未启用（已自动清理插件，基础配色可在宿主切回 Default）";
+}
+
+/**
+ * 异步刷新联名主题插件磁盘状态。
+ * @returns Promise<void>
+ */
+async function refreshThemeSyncStatus(): Promise<void> {
+  try {
+    const status = await bridge.getThemeSyncStatus();
+    renderThemeSyncStatus(status);
   } catch {
     // 忽略异常
   }

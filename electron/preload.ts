@@ -19,6 +19,7 @@ import type {
   DispatchTaskResult,
   EnvironmentStatus,
   HostClientType,
+  HostThemeSyncStatus,
   LocalProjectItem,
   MetricsSnapshot,
   PendingAttentionPayload,
@@ -195,6 +196,13 @@ const agyPetAPI = {
   ): void => {
     ipcRenderer.send("diag:report", { level, scope, message, detail });
   },
+
+  // ── Antigravity 宿主联名主题插件同步 ────────────────────────
+  getThemeSyncStatus: (): Promise<HostThemeSyncStatus> => ipcRenderer.invoke("theme-sync:status"),
+  syncHostThemeNow: (): Promise<HostThemeSyncStatus> => ipcRenderer.invoke("theme-sync:sync-now"),
+  removeHostThemePlugin: (): Promise<HostThemeSyncStatus> =>
+    ipcRenderer.invoke("theme-sync:remove"),
+  openHostThemeDir: (): Promise<void> => ipcRenderer.invoke("theme-sync:open-dir"),
 
   // ── 主进程推送事件订阅 ────────────────────────────────────
   onStateUpdate: (cb: (payload: PetStatePayload) => void) => subscribe("pet:state", cb),

@@ -549,3 +549,13 @@ html[data-ui-style="pixel"] .diag-log-preview {
 html[data-ui-style="pixel"] .diag-entry-dot {
   border-radius: 2px;
 }
+
+html[data-ui-style="pixel"] .ts-guide-box,
+html[data-ui-style="pixel"] .ts-ap-chip {
+  border-radius: 4px;
+  border: 1px solid var(--px-line);
+}
+
+html[data-ui-style="pixel"] .ts-ap-dot {
+  border-radius: 2px;
+}

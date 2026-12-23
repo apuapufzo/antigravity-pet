@@ -40,6 +40,17 @@ import { createDefaultConfig, mergeConfig } from "../electron/config";
 import { DiagnosticsLogger, sanitizeDiagnosticText } from "../electron/diagnostics";
 import { computeNextTriggerAt, MAX_CATCHUP_DELAY_MS, ReminderStore } from "../electron/reminders";
 import {
+  buildLiquidGlassSvg,
+  buildStarlightSvg,
+  calibrateAccentForMode,
+  contrastRatio,
+  HOST_THEME_PLUGIN_DIR_NAME,
+  HOST_THEME_PRESET_LABEL,
+  inspectHostThemePlugin,
+  removeHostThemePlugin,
+  syncHostThemePlugin,
+} from "../electron/theme-sync";
+import {
   AppUpdater,
   compareSemver,
   isTrustedGitHubUrl,
@@ -1021,5 +1032,167 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     expect(fs.existsSync(`${logPath}.1`)).toBe(false);
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("Antigravity 联名主题同步引擎应满足 WCAG AA 对比度、合法 SVG 与热更新/安全移除", () => {
+    // 1. 极端强调色（纯黄/近黑/纯白）在浅色和深色模式下均必须满足 >= 4.5:1 对比度
+    for (const raw of ["#ffff00", "#0a0a0a", "#ffffff", "#5b7cfa", "#ff3b8d"]) {
+      const light = calibrateAccentForMode(raw, "light", "#f6f8fd", "#ffffff");
+      expect(light.primary).toMatch(/^#[0-9a-f]{6}$/);
+      expect(light.primaryForeground).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrastRatio(light.primaryForeground, light.primary)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(light.primary, "#f6f8fd")).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(light.link, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+
+      const dark = calibrateAccentForMode(raw, "dark", "#111625", "#182035");
+      expect(dark.primary).toMatch(/^#[0-9a-f]{6}$/);
+      expect(dark.primaryForeground).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrastRatio(dark.primaryForeground, dark.primary)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(dark.primary, "#111625")).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(dark.link, "#182035")).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // 2. 联名像素星轨 SVG 与默认液态玻璃光晕 SVG 结构合规且视觉区分明确
+    const starlightSvg = buildStarlightSvg("dark", "#5b7cfa");
+    const liquidGlassSvg = buildLiquidGlassSvg("dark", "#5b7cfa");
+    expect(starlightSvg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
+    expect(starlightSvg).not.toContain("<!DOCTYPE");
+    expect(starlightSvg).toContain("prefers-reduced-motion");
+    expect(starlightSvg).toContain('shape-rendering="crispEdges"');
+    expect(liquidGlassSvg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
+    expect(liquidGlassSvg).not.toContain('shape-rendering="crispEdges"');
+    expect(liquidGlassSvg).not.toBe(starlightSvg);
+
+    // 3. 完整生成、多策略热更新（starlight / follow / none + chat 壁纸 + 输入框质感）与清理移除
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-theme-"));
+    const pluginDir = path.join(tmpRoot, HOST_THEME_PLUGIN_DIR_NAME);
+    const baseCfg = createDefaultConfig();
+
+    expect(inspectHostThemePlugin(pluginDir).installed).toBe(false);
+
+    // 3a. 联名像素星轨 + 对话区微透壁纸 + 柔和主题染色卡片
+    const s1 = syncHostThemePlugin({
+      pluginDir,
+      ui: { ...baseCfg.ui, accentColor: "#ff6b35", bgPreset: "aurora" },
+      themeSync: {
+        enabled: true,
+        syncAccent: true,
+        homeWallpaperMode: "starlight",
+        composerStyle: "tinted",
+        syncChatWallpaper: true,
+        chatWallpaperOpacity: 0.12,
+      },
+    });
+    expect(s1.installed).toBe(true);
+    expect(s1.error).toBeUndefined();
+    expect(s1.presetLabel).toBe(HOST_THEME_PRESET_LABEL);
+    expect(s1.syncedLightAccent).toMatch(/^#[0-9a-f]{6}$/);
+    expect(s1.syncedDarkAccent).toMatch(/^#[0-9a-f]{6}$/);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, "plugin.json"), "utf8")) as {
+      name: string;
+    };
+    expect(manifest.name).toBe(HOST_THEME_PLUGIN_DIR_NAME);
+
+    const lightTheme = JSON.parse(
+      fs.readFileSync(path.join(pluginDir, "themes", "pet-sync-light.json"), "utf8"),
+    ) as {
+      label: string;
+      mode: string;
+      seeds: Record<string, string>;
+      wallpapers?: { home?: { src: string; rendering: string }; chat?: { src: string; opacity: number } };
+    };
+    const darkTheme = JSON.parse(
+      fs.readFileSync(path.join(pluginDir, "themes", "pet-sync-dark.json"), "utf8"),
+    ) as typeof lightTheme;
+    expect(lightTheme.label).toBe(HOST_THEME_PRESET_LABEL);
+    expect(darkTheme.label).toBe(HOST_THEME_PRESET_LABEL);
+    expect(lightTheme.mode).toBe("light");
+    expect(darkTheme.mode).toBe("dark");
+    expect(s1.syncedLightAccent).toBe(lightTheme.seeds.primary);
+    expect(s1.syncedDarkAccent).toBe(darkTheme.seeds.primary);
+    expect(lightTheme.seeds.cardBorder).toBe(`${lightTheme.seeds.primary}48`);
+    expect(lightTheme.seeds.border).toBe("#1824421a");
+    // 核心 seeds 必须为 6 位不透明色
+    for (const k of ["background", "foreground", "primary", "primaryForeground", "codeForeground"]) {
+      expect(lightTheme.seeds[k]).toMatch(/^#[0-9a-f]{6}$/);
+      expect(darkTheme.seeds[k]).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    expect(darkTheme.wallpapers?.home?.src).toBe("assets/starlight-dark.svg");
+    expect(darkTheme.wallpapers?.home?.rendering).toBe("pixelated");
+    expect(darkTheme.wallpapers?.chat?.opacity).toBe(0.12);
+    expect(fs.existsSync(path.join(pluginDir, "assets", "starlight-dark.svg"))).toBe(true);
+
+    // 3b. 首页无壁纸但仅开启对话区微透壁纸 + 柔和主题染色输入框
+    const sChatOnly = syncHostThemePlugin({
+      pluginDir,
+      ui: { ...baseCfg.ui, accentColor: "#5b7cfa", bgPreset: "default" },
+      themeSync: {
+        enabled: true,
+        syncAccent: true,
+        homeWallpaperMode: "none",
+        composerStyle: "tinted",
+        syncChatWallpaper: true,
+        chatWallpaperOpacity: 0.1,
+      },
+    });
+    expect(sChatOnly.activeHomeWallpaper).toContain("首页无壁纸");
+    const chatOnlyDark = JSON.parse(
+      fs.readFileSync(path.join(pluginDir, "themes", "pet-sync-dark.json"), "utf8"),
+    ) as typeof lightTheme;
+    expect(chatOnlyDark.wallpapers?.home).toBeUndefined();
+    expect(chatOnlyDark.wallpapers?.chat?.src).toBe("assets/preset-default-dark.svg");
+    expect(contrastRatio(chatOnlyDark.seeds.foreground, chatOnlyDark.seeds.card)).toBeGreaterThanOrEqual(4.5);
+    const inspectedChatOnly = inspectHostThemePlugin(pluginDir);
+    expect(inspectedChatOnly.activeHomeWallpaper).toContain("首页无壁纸");
+    expect(inspectedChatOnly.syncedDarkAccent).toBe(chatOnlyDark.seeds.primary);
+
+    // 3c. 切换为「无壁纸纯色主题」后应清理旧资产并移除 wallpapers 字段
+    const s2 = syncHostThemePlugin({
+      pluginDir,
+      ui: baseCfg.ui,
+      themeSync: {
+        enabled: true,
+        syncAccent: false,
+        homeWallpaperMode: "none",
+        composerStyle: "frosted",
+        syncChatWallpaper: false,
+        chatWallpaperOpacity: 0.1,
+      },
+    });
+    expect(s2.installed).toBe(true);
+    const pureDark = JSON.parse(
+      fs.readFileSync(path.join(pluginDir, "themes", "pet-sync-dark.json"), "utf8"),
+    ) as typeof lightTheme;
+    expect(pureDark.wallpapers).toBeUndefined();
+    expect(pureDark.seeds.card).toMatch(/^#[0-9a-f]{8}$/);
+    expect(fs.existsSync(path.join(pluginDir, "assets", "starlight-dark.svg"))).toBe(false);
+
+    // 3d. mergeConfig 正确保留与限幅 themeSync 字段（旧无效质感回退为默认 tinted）
+    const merged = mergeConfig(createDefaultConfig(), {
+      themeSync: {
+        enabled: true,
+        syncAccent: false,
+        homeWallpaperMode: "starlight",
+        composerStyle: "frosted",
+        syncChatWallpaper: true,
+        chatWallpaperOpacity: 0.9,
+      },
+    });
+    expect(merged.themeSync).toEqual({
+      enabled: true,
+      syncAccent: false,
+      homeWallpaperMode: "starlight",
+      composerStyle: "frosted",
+      syncChatWallpaper: true,
+      chatWallpaperOpacity: 0.25,
+    });
+
+    // 3e. 安全移除插件
+    const removed = removeHostThemePlugin(pluginDir);
+    expect(removed.installed).toBe(false);
+    expect(fs.existsSync(pluginDir)).toBe(false);
+
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
 });

@@ -100,9 +100,13 @@
   - 内置喝水、起身活动、远眺护眼、去趟洗手间 4 组主题轮换，各配专属动作编排与像素小道具特效；气泡支持轻点回应，不点也会自然淡出；
   - 支持添加多组自定义免打扰时段（如午休 + 夜间睡眠，兼容跨午夜）。
 
-### 9. 双视觉风格外观、账号展示与应用内更新
+### 9. 双视觉风格外观、联名主题同步与应用内更新
 - **双视觉风格实时切换（「应用设置」）**：支持在 **液态玻璃**（仿 Apple 柔和圆角与原生毛玻璃）与 **像素复古**（全控件统一像素描边与硬投影）两种界面风格间实时切换，均完整适配跟随系统 / 浅色 / 深色主题。
 - **壁纸与取色**：内置多套预设渐变与本地壁纸导入（支持焦点位置、背景模糊与面板透明度调节），支持壁纸主色自动提取与原生屏幕吸管取色。
+- **Antigravity 联名主题同步（官方 `/theme` 插件机制）**：
+  - 默认关闭（不开启前绝不向宿主插件目录写入任何文件）；开启后在 `~/.gemini/config/plugins/antigravity-pet-theme/` 自动生成并热更新深/浅双模式主题预设 `Antigravity Pet`，关闭总开关自动卸载插件撤销壁纸并保留你的偏好配置；
+  - 支持独立控制 **主题强调色同步**（按深/浅双模式自动执行 WCAG AA ≥ 4.5:1 对比度校正，面板实时展示写入宿主的精确 HEX 色值）、**首页（Home）壁纸模式**（跟随当前皮肤与自定义图片且超 4 MB 自动压缩 / 固定使用 16-bit 联名像素天际——**浅色晴空暖阳与热气球、深色新月星河与土星环** / 首页无壁纸）、**输入框与消息卡片质感**（柔和主题染色 / 纯净经典 / 轻透玻璃）以及 **对话区微透底纹**（默认关闭，4% ~ 25% 可调）；
+  - 首次使用需在 Antigravity `Settings → Appearance` 下将 `Light Theme` 与 `Dark Theme` 的 `Preset` 分别选为 `Antigravity Pet`（更换主题色后若 `Preset` 旁出现 `↩`，点一下即可同步最新 `Accent`）。
 - **左下角账号卡**：自动展示当前登录邮箱、首字母头像、订阅状态圆环与套餐徽章（`Pro` / `Ultra` / `Free`），点击刷新同步状态；点击账号卡可弹出悬浮微调小窗，按邮箱独立记忆本地自定义展示名与套餐档位。
 - **版本更新检查与 DMG 一键下载**：
   - 启动后延迟静默检查 GitHub Releases 公开版本（默认开启，可在「应用设置」关闭；内置 12 小时冷却、ETag 缓存与 API 限流自动降级探测）；
@@ -204,8 +208,14 @@
 | `wellness.quietRanges` | `[{"start":"22:00","end":"08:30"}]` | 多组自定义免打扰时段（最多 6 组，兼容跨午夜） |
 | `reminders.soundEnabled` | `true` | 定时事件到点弹出浮窗时是否播放柔和系统提示音 |
 
-### 7. 外观、版本更新与本地账号微调（`ui`、`update`、`accountOverrides`）
+### 7. 外观、联名主题同步、版本更新与本地账号微调（`ui`、`themeSync`、`update`、`accountOverrides`）
 - `ui`：`theme`（`system` / `light` / `dark`）、`uiStyle`（`glass` / `pixel`）、`windowOpacity`、`panelOpacity`、`accentColor`、`autoAccentFromBg`、`bgPreset`（`default` / `celadon` / `sunset` / `aurora` / `sakura` / `custom`）、`customBg`、`bgPosX`、`bgPosY`、`bgBlur`。
+- `themeSync`：
+  - `enabled`（默认 `false`）：总开关；开启时热生成/更新联名主题插件，关闭时自动移除插件目录；
+  - `syncAccent`（默认 `true`）：将桌宠强调色经深/浅双模式 WCAG AA 对比度校正后同步至宿主主题；
+  - `homeWallpaperMode`（默认 `"follow"`）：`"follow"`（跟随桌宠皮肤/自定义壁纸）/ `"starlight"`（16-bit 联名像素天际：浅色晴空暖阳 + 深色新月星河）/ `"none"`（首页无壁纸）；
+  - `composerStyle`（默认 `"tinted"`）：卡片与消息气泡质感，可选 `"tinted"`（柔和主题染色）/ `"classic"`（纯净经典）/ `"frosted"`（轻透玻璃）；
+  - `syncChatWallpaper`（默认 `false`）与 `chatWallpaperOpacity`（默认 `0.10`，范围 `0.04` ~ `0.25`）：对话区低不透明度微透壁纸。
 - `update`：`autoCheck`（默认 `true`，是否启动时静默检查 GitHub 新版本）、`ignoredVersion`（用户忽略的版本号）。
 - `accountOverrides`：按小写邮箱键保存的本地展示名与订阅档位覆盖，例如：
   ```json
@@ -225,7 +235,7 @@
 
 ### 1. 明确禁止触碰的敏感边界
 - **绝不触碰认证凭据**：不读取、不解密、不访问任何 Google OAuth Access Token / Refresh Token、浏览器或 Electron 的 Session Cookie、凭据数据库或 macOS 系统钥匙串（Keychain）。
-- **绝不探测私有进程与未公开接口**：不读取宿主应用进程内存、命令行敏感参数或环境变量，不调用任何未公开的内部私有 RPC 或本地隐藏服务端口。
+- **绝不探测私有进程与注入宿主安装包**：不读取宿主应用进程内存、命令行敏感参数或环境变量，不修改 `/Applications/Antigravity.app` 内部文件，不注入 CSS/JS，不调用任何未公开的内部私有 RPC 或远程调试端口；主题联动仅通过官方 `/theme` 插件目录机制实现，且不会强行切换用户当前主题。
 - **绝不私自发起第三方网络上传**：应用自身不含任何埋点、遥测或用户数据上传；所有对话日志分析、成长计算、提醒调度与配置均在本地完成。仅在开启「自动检查新版本」或用户手动点击检查时向 GitHub Releases 发起公开只读版本查询（不附带任何账号或设备标识，可随时关闭）；涉及官方配额与模型清单的查询完全委托用户本机已安装的官方 `~/.gemini/bin/agy` CLI 执行。
 - **绝不绕过系统权限控制**：macOS 辅助功能（Accessibility）权限完全由用户在系统设置中自主授予或撤销；未授权时应用不会尝试规避系统检查，仅降级为基础窗口定位。
 - **绝不破坏用户既有配置**：安装或卸载 Hooks 时，仅操作 `~/.gemini/config/hooks.json` 下的独立 `"antigravity-pet"` 命名空间，保留用户已有的其他全部钩子配置。
@@ -234,6 +244,7 @@
 | 路径 | 访问方式 | 用途说明 |
 | :--- | :--- | :--- |
 | `~/.gemini/config/hooks.json` | 读写（仅操作 `"antigravity-pet"` 键） | 安装/修复/卸载实时状态钩子 |
+| `~/.gemini/config/plugins/antigravity-pet-theme/` | 按需读写（默认不创建，关闭总开关自动删除） | 仅在用户主动开启「联名主题同步」时写入标准 `/theme` 主题预设与壁纸资产 |
 | `~/.gemini/bin/agy` | 执行公开子命令 | 调用 `agy usage`、`agy models` 及用户主动触发的快捷派发 |
 | `~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl` | **只读** | 增量统计 Token、速率、调用明细与成长称号（不上传、不修改原日志） |
 | `~/.gemini/antigravity*/pricing_catalog.json`、`exchange_rate_cache.json` | **只读** | 获取模型公开定价、上下文窗口上限与汇率缓存 |
@@ -295,7 +306,7 @@ npm run package:dmg
 - **后台零空转**：关闭主界面（隐藏到托盘）或隐藏指标浮卡后自动暂停预览 Canvas 动画、定时器与 DOM 更新，仅在恢复可见时一次性同步最新状态。
 
 ### 5. 彻底卸载
-1. 在应用内 **「接入与说明」** 页点击 **「卸载 Hooks」**（无损移除 `~/.gemini/config/hooks.json` 中的 `"antigravity-pet"` 条目）。
+1. 在应用内 **「接入与说明」** 页点击 **「卸载 Hooks」**（无损移除 `~/.gemini/config/hooks.json` 中的 `"antigravity-pet"` 条目）；若曾开启「联名主题同步」，在 **「应用设置」** 关闭其总开关即可自动清理 `~/.gemini/config/plugins/antigravity-pet-theme/`。
 2. 退出应用，将 `/Applications/Antigravity Pet.app` 移入废纸篓。
 3. 如需清理全部本地配置与缓存，删除自有数据目录：
    ```bash

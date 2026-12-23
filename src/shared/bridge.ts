@@ -17,6 +17,7 @@ import type {
   DispatchTaskResult,
   EnvironmentStatus,
   HostClientType,
+  HostThemeSyncStatus,
   LocalProjectItem,
   MetricsSnapshot,
   PendingAttentionPayload,
@@ -136,6 +137,11 @@ export interface AgyPetAPI {
     message: string,
     detail?: string,
   ) => void;
+
+  getThemeSyncStatus: () => Promise<HostThemeSyncStatus>;
+  syncHostThemeNow: () => Promise<HostThemeSyncStatus>;
+  removeHostThemePlugin: () => Promise<HostThemeSyncStatus>;
+  openHostThemeDir: () => Promise<void>;
 
   onStateUpdate: (cb: (payload: PetStatePayload) => void) => () => void;
   onPersonaBubble: (cb: (payload: PersonaBubblePayload) => void) => () => void;

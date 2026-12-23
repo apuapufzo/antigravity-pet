@@ -443,6 +443,43 @@ export interface DiagnosticsSummary {
   recentLines: string[];
 }
 
+/** 同步至 Antigravity 宿主时的首页（Home）壁纸策略 */
+export type HostHomeWallpaperMode = "follow" | "starlight" | "none";
+
+/** 同步至 Antigravity 宿主时的输入框与卡片质感预设（基于 /theme 协议 card / cardBorder token） */
+export type HostComposerStyle = "tinted" | "classic" | "frosted";
+
+/** 桌宠外观同步至 Antigravity 宿主联名主题插件的配置 */
+export interface HostThemeSyncConfig {
+  /** 总开关：是否生成并热更新 ~/.gemini/config/plugins/antigravity-pet-theme/（默认关闭） */
+  enabled: boolean;
+  /** 是否同步桌宠当前主题强调色（经 WCAG 对比度自动校正） */
+  syncAccent: boolean;
+  /** 首页（Home）壁纸策略：follow=跟随桌宠皮肤/壁纸 / starlight=联名像素星轨 / none=无壁纸 */
+  homeWallpaperMode: HostHomeWallpaperMode;
+  /** 输入框与消息卡片质感预设 */
+  composerStyle: HostComposerStyle;
+  /** 是否同步对话区（Chat）微透底纹壁纸（默认关闭） */
+  syncChatWallpaper: boolean;
+  /** 对话区壁纸不透明度（0.04 ~ 0.25，默认 0.10） */
+  chatWallpaperOpacity: number;
+}
+
+/** Antigravity 联名主题插件同步状态 */
+export interface HostThemeSyncStatus {
+  installed: boolean;
+  pluginDir: string;
+  pluginDisplayDir: string;
+  presetLabel: string;
+  lastSyncedAt: number | null;
+  activeHomeWallpaper: string;
+  /** 实际写入浅色主题的 Accent 色值（#rrggbb） */
+  syncedLightAccent?: string;
+  /** 实际写入深色主题的 Accent 色值（#rrggbb） */
+  syncedDarkAccent?: string;
+  error?: string;
+}
+
 /** 全局持久化配置（~/.antigravity-pet/config.json） */
 export interface AppConfig {
   version: number;
@@ -454,6 +491,7 @@ export interface AppConfig {
   wellness: WellnessConfig;
   reminders: RemindersConfig;
   ui: UiConfig;
+  themeSync: HostThemeSyncConfig;
   update: UpdateConfig;
   /** 按邮箱独立记忆的账号名称与套餐微调映射（键为小写邮箱） */
   accountOverrides?: Record<string, AccountProfileOverride>;

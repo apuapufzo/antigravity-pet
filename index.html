@@ -1291,12 +1291,100 @@
               </div>
             </div>
 
-            <!-- 4. 应用版本与更新（混合方案 A + B） -->
+            <!-- 4. 联名主题同步到 Antigravity 客户端（官方 /theme 插件机制） -->
+            <div class="glass-card theme-sync-card">
+              <div class="card-head-row" style="margin-bottom:10px;">
+                <div class="update-title-inline">
+                  <h3 class="section-h3" style="margin:0;">联名主题同步到 Antigravity 客户端</h3>
+                  <span class="version-pill ts-pill-off" id="ts-status-pill">未启用</span>
+                </div>
+                <span class="card-sub-note">官方 /theme 插件机制</span>
+              </div>
+
+              <div class="field-row">
+                <div>
+                  <label>开启联名主题插件同步</label>
+                  <p class="hint">默认关闭；开启后在 <code>~/.gemini/config/plugins/antigravity-pet-theme/</code> 生成并热更新深/浅双模式预设；关闭开关将自动卸载插件撤销壁纸（保留下方偏好，重开即恢复）</p>
+                </div>
+                <label class="toggle"><input type="checkbox" id="ts-enabled" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+              </div>
+
+              <div class="ts-sub-panel disabled" id="ts-sub-panel">
+                <div class="approval-divider" style="margin:12px 0;"></div>
+
+                <div class="field-row">
+                  <div>
+                    <label>同步主题强调色</label>
+                    <p class="hint">按深/浅双模式自动执行 WCAG AA 对比度校正，同步至按钮主色（Accent）、链接与首页光晕</p>
+                  </div>
+                  <label class="toggle"><input type="checkbox" id="ts-sync-accent" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+                </div>
+
+                <div class="ts-accent-preview" id="ts-accent-preview" hidden>
+                  <span class="ts-ap-label">实际写入宿主 Accent：</span>
+                  <span class="ts-ap-chip">
+                    <span class="ts-ap-dot" id="ts-ap-light-dot"></span>
+                    <span>浅色 <code id="ts-ap-light-hex">#2c55f2</code></span>
+                  </span>
+                  <span class="ts-ap-chip">
+                    <span class="ts-ap-dot" id="ts-ap-dark-dot"></span>
+                    <span>深色 <code id="ts-ap-dark-hex">#6986f4</code></span>
+                  </span>
+                </div>
+
+                <div class="field" style="margin-top:12px;">
+                  <label>首页（Home）壁纸模式</label>
+                  <div id="ts-home-mode"></div>
+                </div>
+
+                <div class="field" style="margin-top:12px;">
+                  <label>输入框与消息卡片质感</label>
+                  <p class="hint" style="margin-bottom:6px;">通过官方 <code>card / cardBorder</code> 主题令牌调节卡片底色与消息气泡柔和质感（不注入 CSS、不染色分割线）</p>
+                  <div id="ts-composer-style"></div>
+                </div>
+
+                <div class="field-row" style="margin-top:12px;">
+                  <div>
+                    <label>同步对话区（Chat）微透壁纸</label>
+                    <p class="hint">默认关闭以保持长文与代码区极简清爽；开启后将以低不透明度叠加同款意境底纹</p>
+                  </div>
+                  <label class="toggle"><input type="checkbox" id="ts-sync-chat" /><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+                </div>
+
+                <div class="slider-setting-row ts-chat-opacity-row disabled" id="ts-chat-opacity-row" style="margin-top:10px;">
+                  <div class="ss-meta">
+                    <label>对话区壁纸不透明度</label>
+                    <p class="hint">建议保持 6% ~ 14%，确保对话文本与代码块清晰易读。</p>
+                  </div>
+                  <div class="ss-control">
+                    <input type="range" id="ts-chat-opacity" min="0.04" max="0.25" step="0.01" />
+                    <span class="val-tag" id="ts-chat-opacity-val">10%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ts-guide-box">
+                <div><strong>首次启用：</strong>开启后在 Antigravity 进入 <code>Settings → Appearance</code>，将 <strong><code>Light Theme</code> 与 <code>Dark Theme</code> 的 <code>Preset</code> 分别选为 <code>Antigravity Pet</code></strong>（若希望两边自动联动切换明暗，请都将外观设为「跟随系统」）。</div>
+                <div><strong>自动热更新与 <code>↩</code> 提示：</strong>壁纸、输入框质感、侧边栏微染、首页光晕、链接与语法色会自动热更新（Home 页可点一次 <code>+ New Conversation</code> 刷新）；若更换主题色后 <code>Preset</code> 旁出现 <strong><code>↩</code></strong>，点一下 <strong><code>↩</code></strong> 即可将宿主 <code>Accent</code> 同步为最新色值。</div>
+              </div>
+
+              <div class="update-check-bar ts-action-bar">
+                <div class="update-status-col">
+                  <span class="update-status-text" id="ts-status-text">尚未生成联名主题插件</span>
+                </div>
+                <div class="update-check-actions">
+                  <button type="button" class="btn-secondary mini-action-btn" id="btn-ts-open">打开插件目录</button>
+                  <button type="button" class="btn-secondary mini-action-btn" id="btn-ts-sync" disabled>重新同步</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. 应用版本与更新（混合方案 A + B） -->
             <div class="glass-card update-settings-card">
               <div class="card-head-row" style="margin-bottom:10px;">
                 <div class="update-title-inline">
                   <h3 class="section-h3" style="margin:0;">应用版本与更新</h3>
-                  <span class="version-pill" id="ui-app-version">v1.0.4</span>
+                  <span class="version-pill" id="ui-app-version">v1.0.5</span>
                 </div>
                 <button type="button" class="link-btn update-manual-link" id="btn-manual-download-release" title="打开 GitHub Releases 页面手动下载">前往 Releases 手动下载 ↗</button>
               </div>
@@ -1359,7 +1447,7 @@
             <span class="upd-badge-icon" aria-hidden="true">✦</span>
             <div>
               <div class="upd-title" id="upd-title">发现新版本</div>
-              <div class="upd-meta" id="upd-meta">当前 v1.0.4 → 最新版本</div>
+              <div class="upd-meta" id="upd-meta">当前 v1.0.5 → 最新版本</div>
             </div>
           </div>
           <button type="button" class="upd-close-btn" id="upd-btn-close" title="关闭 (Esc)">×</button>

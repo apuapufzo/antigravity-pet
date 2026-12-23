@@ -75,6 +75,12 @@ import {
   getAvailableModels,
   listLocalProjects,
 } from "./task-dispatcher";
+import {
+  DEFAULT_HOST_THEME_PLUGIN_DIR,
+  inspectHostThemePlugin,
+  removeHostThemePlugin,
+  syncHostThemePlugin,
+} from "./theme-sync";
 import { AppUpdater, AUTO_CHECK_COOLDOWN_MS } from "./updater";
 import { WellnessScheduler, type WellnessSystemSignals } from "./wellness";
 import { computeAnchorOffsetFromScreen, NativeWindowTracker } from "./window-tracker";
@@ -110,6 +116,7 @@ let updateStartupTimer: NodeJS.Timeout | null = null;
 let updatePeriodicTimer: NodeJS.Timeout | null = null;
 let healthHeartbeatTimer: NodeJS.Timeout | null = null;
 let wakeRecoverTimer: NodeJS.Timeout | null = null;
+let themeSyncDebounceTimer: NodeJS.Timeout | null = null;
 const diagnostics = new DiagnosticsLogger({
   logFilePath: path.join(APP_DATA_DIR, "logs", "app.log"),
 });
@@ -918,6 +925,83 @@ function resolvePreToolUseTimeout(cfg: AppConfig): number {
 }
 
 /**
+ * 将超出 4 MiB 上限的自定义大图压缩至安全体积内（用于 Antigravity 联名主题壁纸）。
+ * @param srcPath 原图绝对路径
+ * @param maxBytes 允许的最大字节数
+ * @returns 压缩后的扩展名与缓冲，失败返回 null
+ */
+function compressImageForHostTheme(
+  srcPath: string,
+  maxBytes: number,
+): { ext: string; buffer: Buffer } | null {
+  try {
+    const img = nativeImage.createFromPath(srcPath);
+    if (img.isEmpty()) return null;
+    const orig = img.getSize();
+    const maxWidths = [Math.min(orig.width || 2560, 2560), 1920, 1600, 1280];
+    const qualities = [86, 74, 62];
+    for (const targetW of maxWidths) {
+      const resized =
+        orig.width > targetW
+          ? img.resize({ width: targetW, quality: "better" })
+          : img;
+      for (const q of qualities) {
+        const buf = resized.toJPEG(q);
+        if (buf.length > 0 && buf.length <= maxBytes) {
+          return { ext: ".jpg", buffer: buf };
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 立即执行一次联名主题插件同步并记录诊断日志。
+ * @param reason 触发原因标识
+ * @returns 同步状态快照
+ */
+function runHostThemeSyncNow(reason: string) {
+  if (themeSyncDebounceTimer) {
+    clearTimeout(themeSyncDebounceTimer);
+    themeSyncDebounceTimer = null;
+  }
+  const status = syncHostThemePlugin({
+    ui: currentConfig.ui,
+    themeSync: currentConfig.themeSync,
+    compressImageToLimit: compressImageForHostTheme,
+  });
+  if (status.error) {
+    diagnostics.warn("theme-sync", `联名主题同步失败 (${reason})`, status.error);
+  } else {
+    diagnostics.info(
+      "theme-sync",
+      `联名主题已同步 (${reason})`,
+      `wallpaper=${status.activeHomeWallpaper} accent=${currentConfig.ui.accentColor}`,
+    );
+  }
+  return status;
+}
+
+/**
+ * 防抖调度联名主题插件同步（避免拖拽滑块或取色器时频繁读写磁盘）。
+ * @param reason 触发原因标识
+ * @returns 无返回值
+ */
+function scheduleHostThemeSync(reason: string): void {
+  if (themeSyncDebounceTimer) {
+    clearTimeout(themeSyncDebounceTimer);
+  }
+  themeSyncDebounceTimer = setTimeout(() => {
+    themeSyncDebounceTimer = null;
+    if (!currentConfig.themeSync?.enabled) return;
+    runHostThemeSyncNow(reason);
+  }, 400);
+}
+
+/**
  * 统一应用配置更新、落盘并同步所有浮窗、定时器与托盘。
  * @param next 新配置
  * @returns 持久化后的完整配置
@@ -928,6 +1012,9 @@ function applyConfigUpdate(next: AppConfig): AppConfig {
   const prevCallsLimit = currentConfig.metrics.recentCallsLimit;
   const prevApprovalEnabled = currentConfig.approval?.enabled ?? false;
   const prevApprovalTimeout = currentConfig.approval?.timeoutSeconds ?? 60;
+  const prevThemeSyncEnabled = currentConfig.themeSync?.enabled ?? false;
+  const prevThemeSyncSig = JSON.stringify(currentConfig.themeSync ?? {});
+  const prevThemeUiSig = `${currentConfig.ui.accentColor}|${currentConfig.ui.bgPreset}|${currentConfig.ui.customBg?.filePath ?? ""}`;
   currentConfig = saveConfig(next);
   nativeTheme.themeSource = currentConfig.ui.theme;
   windowManager.syncMainWindowTheme();
@@ -965,6 +1052,21 @@ function applyConfigUpdate(next: AppConfig): AppConfig {
   windowManager.syncPromptMascotWindow(windowTracker.getSnapshot());
   syncWellnessTimer();
   appUpdater?.syncIgnoredVersion(currentConfig.update.ignoredVersion);
+  const nextThemeSyncSig = JSON.stringify(currentConfig.themeSync ?? {});
+  const nextThemeUiSig = `${currentConfig.ui.accentColor}|${currentConfig.ui.bgPreset}|${currentConfig.ui.customBg?.filePath ?? ""}`;
+  if (prevThemeSyncEnabled && !currentConfig.themeSync?.enabled) {
+    if (themeSyncDebounceTimer) {
+      clearTimeout(themeSyncDebounceTimer);
+      themeSyncDebounceTimer = null;
+    }
+    removeHostThemePlugin();
+    diagnostics.info("theme-sync", "已关闭同步总开关，自动移除 Antigravity 联名主题插件");
+  } else if (
+    currentConfig.themeSync?.enabled &&
+    (prevThemeSyncSig !== nextThemeSyncSig || prevThemeUiSig !== nextThemeUiSig)
+  ) {
+    scheduleHostThemeSync("config-update");
+  }
   windowManager.broadcast("config:updated", currentConfig);
   windowManager.broadcast("pet:state", buildPetStatePayload());
   scheduleTrayRebuild();
@@ -1650,6 +1752,32 @@ function registerIpcHandlers(): void {
       diagnostics.log(lvl, payload.scope || "renderer", payload.message, payload.detail);
     },
   );
+
+  // ── Antigravity 宿主联名主题插件同步 ────────────────────────
+  ipcMain.handle("theme-sync:status", () => inspectHostThemePlugin());
+  ipcMain.handle("theme-sync:sync-now", () => runHostThemeSyncNow("manual-btn"));
+  ipcMain.handle("theme-sync:remove", () => {
+    if (themeSyncDebounceTimer) {
+      clearTimeout(themeSyncDebounceTimer);
+      themeSyncDebounceTimer = null;
+    }
+    const status = removeHostThemePlugin();
+    if (currentConfig.themeSync?.enabled) {
+      applyConfigUpdate({
+        ...currentConfig,
+        themeSync: { ...currentConfig.themeSync, enabled: false },
+      });
+    }
+    diagnostics.info("theme-sync", "已移除 Antigravity 联名主题插件");
+    return status;
+  });
+  ipcMain.handle("theme-sync:open-dir", () => {
+    const target = fs.existsSync(DEFAULT_HOST_THEME_PLUGIN_DIR)
+      ? DEFAULT_HOST_THEME_PLUGIN_DIR
+      : path.dirname(DEFAULT_HOST_THEME_PLUGIN_DIR);
+    fs.mkdirSync(target, { recursive: true });
+    void shell.openPath(target);
+  });
 }
 
 /**
@@ -1733,6 +1861,10 @@ app.on("before-quit", () => {
   if (wakeRecoverTimer) {
     clearTimeout(wakeRecoverTimer);
     wakeRecoverTimer = null;
+  }
+  if (themeSyncDebounceTimer) {
+    clearTimeout(themeSyncDebounceTimer);
+    themeSyncDebounceTimer = null;
   }
   diagnostics.stopEventLoopMonitor();
   diagnostics.info("main", "应用即将退出 (before-quit)");
@@ -1908,6 +2040,12 @@ app.whenReady().then(() => {
   restartMetricsRefreshTimer(currentConfig.metrics.metricsRefreshSeconds);
   syncWellnessTimer();
   syncReminderTimer();
+  if (currentConfig.themeSync?.enabled) {
+    runHostThemeSyncNow("startup");
+  } else if (inspectHostThemePlugin().installed) {
+    removeHostThemePlugin();
+    diagnostics.info("theme-sync", "启动检测到同步总开关为关闭态，已自动清理残留联名主题插件");
+  }
   // 启动后延迟 2 秒检查一次是否有刚到点或 30 分钟内错过的定时事件
   setTimeout(() => pollScheduledReminders(), 2000);
   // 启动后延迟 6 秒静默检查一次 GitHub 新版本（遵守 autoCheck 开关与 12 小时冷却），并每 12 小时复查一次
