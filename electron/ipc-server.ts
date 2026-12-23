@@ -173,6 +173,27 @@ export function extractToolCommandPreview(toolName: string, args?: Record<string
   return toolName;
 }
 
+/**
+ * 将耗时毫秒数格式化为紧凑人类可读时长（<60s 显示如 11.2s，1m~59m 显示如 3m 12s，≥1h 显示如 1h 5m）。
+ * @param ms 耗时毫秒数
+ * @returns 紧凑时长字符串
+ */
+export function formatDurationCompact(ms: number): string {
+  const safeMs = Math.max(0, ms);
+  if (safeMs < 60_000) {
+    return `${(safeMs / 1000).toFixed(1)}s`;
+  }
+  const totalSec = Math.round(safeMs / 1000);
+  if (totalSec < 3600) {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  }
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
 /** 挂起中的同步工具审批会话项 */
 interface PendingApprovalEntry {
   socket: net.Socket;
@@ -351,6 +372,8 @@ export class SessionStateServer {
     let toolName: string | undefined = prev?.toolName;
     let toolDetail: string | undefined = prev?.toolDetail;
     let invocationStartedAt = prev?.invocationStartedAt;
+    let turnStartedAt = prev?.turnStartedAt;
+    let hasBackgroundTasks = prev?.hasBackgroundTasks ?? false;
     let firstResponseMs = prev?.firstResponseMs;
     let lastTurnDurationMs = prev?.lastTurnDurationMs;
     let lastTokensPerSec = prev?.lastTokensPerSec;
@@ -362,6 +385,8 @@ export class SessionStateServer {
         nextState = "idle";
         toolName = undefined;
         toolDetail = "会话已就绪";
+        turnStartedAt = undefined;
+        hasBackgroundTasks = false;
         this.callbacks.onSessionMetaUpdate({
           conversationId: convId,
           modelName,
@@ -370,6 +395,23 @@ export class SessionStateServer {
         break;
       }
       case "PreInvocation": {
+        const incomingInput = (evt.lastUserInput || "").trim();
+        const prevInput = (prev?.lastUserInput || "").trim();
+        const samePromptOrWakeup = !incomingInput || incomingInput === prevInput;
+        const isContinuation = Boolean(
+          turnStartedAt &&
+            samePromptOrWakeup &&
+            (hasBackgroundTasks ||
+              (prev?.state &&
+                prev.state !== "ready" &&
+                prev.state !== "idle" &&
+                prev.state !== "sleep" &&
+                prev.state !== "blocked")),
+        );
+        if (!isContinuation) {
+          turnStartedAt = now;
+        }
+        hasBackgroundTasks = false;
         nextState = "thinking";
         toolName = undefined;
         toolDetail = "思考中…";
@@ -477,17 +519,23 @@ export class SessionStateServer {
       }
       case "Stop": {
         this.callbacks.onAttentionCleared(convId);
-        const turnDurationMs = invocationStartedAt ? Math.max(1, now - invocationStartedAt) : undefined;
+        const singleInvocationMs = invocationStartedAt
+          ? Math.max(1, now - invocationStartedAt)
+          : undefined;
+        const totalTurnMs = turnStartedAt
+          ? Math.max(1, now - turnStartedAt)
+          : singleInvocationMs;
         if (invocationStartedAt && firstResponseMs === undefined) {
-          firstResponseMs = turnDurationMs;
+          firstResponseMs = singleInvocationMs;
         }
-        lastTurnDurationMs = turnDurationMs ?? lastTurnDurationMs;
+        lastTurnDurationMs = totalTurnMs ?? lastTurnDurationMs;
+        // 传递给指标层的 turnDurationMs 保持单次唤醒耗时，避免被后台上传/构建等待拉低生成均速
         const metricRes = this.callbacks.onTranscriptUpdate({
           conversationId: convId,
           transcriptPath,
           modelName,
           firstResponseMs,
-          turnDurationMs,
+          turnDurationMs: singleInvocationMs,
         });
         if (metricRes.tokens) tokens = metricRes.tokens;
         if (metricRes.tokensPerSec !== undefined) lastTokensPerSec = metricRes.tokensPerSec;
@@ -497,16 +545,29 @@ export class SessionStateServer {
           nextState = "blocked";
           errorText = evt.error || reason;
           toolDetail = evt.error ? `出错: ${truncateText(evt.error, 16)}` : "执行出错";
+          turnStartedAt = undefined;
+          hasBackgroundTasks = false;
         } else if (reason === "USER_CANCELED") {
           nextState = "idle";
           toolDetail = "已取消";
+          turnStartedAt = undefined;
+          hasBackgroundTasks = false;
         } else if (reason === "MAX_TOKEN_BUDGET_EXCEEDED") {
           nextState = "sleep";
           toolDetail = "达到上下文上限";
+          turnStartedAt = undefined;
+          hasBackgroundTasks = false;
+        } else if (evt.fullyIdle === false) {
+          // 仍有后台命令或子代理在执行中：保持工作态并保留 turnStartedAt，待最终 fullyIdle 再播报完整耗时
+          nextState = "running";
+          toolDetail = "后台任务运行中…";
+          hasBackgroundTasks = true;
         } else {
           nextState = "ready";
-          const secLabel = turnDurationMs ? ` (${(turnDurationMs / 1000).toFixed(1)}s)` : "";
-          toolDetail = `已完成${secLabel}`;
+          const durLabel = totalTurnMs ? ` (${formatDurationCompact(totalTurnMs)})` : "";
+          toolDetail = `已完成${durLabel}`;
+          turnStartedAt = undefined;
+          hasBackgroundTasks = false;
         }
         invocationStartedAt = undefined;
         break;
@@ -531,6 +592,8 @@ export class SessionStateServer {
       lastUserInput: evt.lastUserInput || prev?.lastUserInput,
       error: errorText,
       invocationStartedAt,
+      turnStartedAt,
+      hasBackgroundTasks,
       firstResponseMs,
       lastTurnDurationMs,
       lastTokensPerSec,

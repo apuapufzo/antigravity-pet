@@ -17,8 +17,8 @@ import type {
 } from "../src/shared/protocol";
 import { APP_DATA_DIR } from "./config";
 
-/** 本地每日用量累计文件 */
-const DAILY_USAGE_PATH = path.join(APP_DATA_DIR, "daily-usage.json");
+/** 历史遗留的每日增量累计文件路径（已废弃，统一由 StatsStore 按真实时间戳单一事实源汇总） */
+const LEGACY_DAILY_USAGE_PATH = path.join(APP_DATA_DIR, "daily-usage.json");
 const PRICING_CATALOG_PATH = path.join(os.homedir(), ".gemini", "antigravity-ide", "pricing_catalog.json");
 
 /** 模型上下文窗口上限缓存（来自本地 pricing_catalog.json 的 limit.context） */
@@ -561,8 +561,7 @@ export class MetricsManager {
   private pollTimer: NodeJS.Timeout | null = null;
   private onUpdate: (snapshot: MetricsSnapshot) => void;
 
-  /** 按 conversationId 记录已计入当日统计的快照，避免重复累加 */
-  private seenSessionTotals = new Map<string, { input: number; cache: number; output: number; turns: number }>();
+  /** 今日真实累计用量（由 StatsStore 按真实时间戳与 stepIndex 去重同步，绝不做无持久化内存增量叠加） */
   private today = {
     date: todayDateKey(),
     inputTokens: 0,
@@ -588,7 +587,7 @@ export class MetricsManager {
    */
   constructor(onUpdate: (snapshot: MetricsSnapshot) => void) {
     this.onUpdate = onUpdate;
-    this.loadDailyUsage();
+    this.cleanupLegacyDailyUsage();
   }
 
   /**
@@ -725,7 +724,30 @@ export class MetricsManager {
   }
 
   /**
-   * 同步某个会话的最新 transcript 用量、响应耗时与均速，并增量累计到今日统计。
+   * 同步由 StatsStore 按真实时间戳去重汇总的今日用量（单一事实源，重启与跨天会话均不重复叠加）。
+   * @param next 今日真实用量汇总
+   * @returns 无返回值
+   */
+  setTodayTotals(next: MetricsSnapshot["today"]): void {
+    const changed =
+      this.today.date !== next.date ||
+      this.today.inputTokens !== next.inputTokens ||
+      this.today.cacheReadTokens !== next.cacheReadTokens ||
+      this.today.outputTokens !== next.outputTokens ||
+      this.today.turns !== next.turns;
+    if (!changed) return;
+    this.today = {
+      date: next.date,
+      inputTokens: Math.max(0, next.inputTokens),
+      cacheReadTokens: Math.max(0, next.cacheReadTokens),
+      outputTokens: Math.max(0, next.outputTokens),
+      turns: Math.max(0, next.turns),
+    };
+    this.emit();
+  }
+
+  /**
+   * 同步某个会话的最新 transcript 用量、响应耗时与均速。
    * @param params 会话统计更新参数
    * @returns 解析得到的会话 Token 汇总与最新速率
    */
@@ -751,35 +773,8 @@ export class MetricsManager {
     const parsed = params.transcriptPath ? parseTranscriptMetrics(params.transcriptPath) : null;
     let tokensPerSec: number | undefined;
 
-    if (parsed) {
-      const prev = this.seenSessionTotals.get(params.conversationId) ?? {
-        input: 0,
-        cache: 0,
-        output: 0,
-        turns: 0,
-      };
-      const deltaInput = Math.max(0, parsed.summary.inputTokens - prev.input);
-      const deltaCache = Math.max(0, parsed.summary.cacheReadTokens - prev.cache);
-      const deltaOutput = Math.max(0, parsed.summary.outputTokens - prev.output);
-      const deltaTurns = Math.max(0, parsed.summary.turns - prev.turns);
-
-      if (deltaInput > 0 || deltaCache > 0 || deltaOutput > 0 || deltaTurns > 0) {
-        this.today.inputTokens += deltaInput;
-        this.today.cacheReadTokens += deltaCache;
-        this.today.outputTokens += deltaOutput;
-        this.today.turns += deltaTurns;
-        this.seenSessionTotals.set(params.conversationId, {
-          input: parsed.summary.inputTokens,
-          cache: parsed.summary.cacheReadTokens,
-          output: parsed.summary.outputTokens,
-          turns: parsed.summary.turns,
-        });
-        this.saveDailyUsage();
-      }
-
-      if (params.turnDurationMs && params.turnDurationMs > 200 && parsed.lastOutputTokens > 0) {
-        tokensPerSec = Math.round((parsed.lastOutputTokens / (params.turnDurationMs / 1000)) * 10) / 10;
-      }
+    if (parsed && params.turnDurationMs && params.turnDurationMs > 200 && parsed.lastOutputTokens > 0) {
+      tokensPerSec = Math.round((parsed.lastOutputTokens / (params.turnDurationMs / 1000)) * 10) / 10;
     }
 
     const resolvedModel = parsed?.summary.model || params.modelName || this.currentSession.model;
@@ -865,44 +860,20 @@ export class MetricsManager {
         outputTokens: 0,
         turns: 0,
       };
-      this.saveDailyUsage();
     }
   }
 
   /**
-   * 从磁盘恢复当日累计用量。
+   * 清理旧版本遗留的 daily-usage.json（已全面切换为 StatsStore 按时间戳精准聚合）。
    * @returns 无返回值
    */
-  private loadDailyUsage(): void {
+  private cleanupLegacyDailyUsage(): void {
     try {
-      if (!fs.existsSync(DAILY_USAGE_PATH)) return;
-      const raw = JSON.parse(fs.readFileSync(DAILY_USAGE_PATH, "utf8"));
-      if (raw && raw.date === todayDateKey()) {
-        this.today = {
-          date: raw.date,
-          inputTokens: Number(raw.inputTokens) || 0,
-          cacheReadTokens: Number(raw.cacheReadTokens) || 0,
-          outputTokens: Number(raw.outputTokens) || 0,
-          turns: Number(raw.turns) || 0,
-        };
+      if (fs.existsSync(LEGACY_DAILY_USAGE_PATH)) {
+        fs.unlinkSync(LEGACY_DAILY_USAGE_PATH);
       }
     } catch {
-      // 忽略损坏的统计缓存
-    }
-  }
-
-  /**
-   * 持久化当日累计用量。
-   * @returns 无返回值
-   */
-  private saveDailyUsage(): void {
-    try {
-      fs.mkdirSync(APP_DATA_DIR, { recursive: true });
-      const tmp = `${DAILY_USAGE_PATH}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.today, null, 2), "utf8");
-      fs.renameSync(tmp, DAILY_USAGE_PATH);
-    } catch {
-      // 忽略磁盘写入异常
+      // 忽略清理异常
     }
   }
 

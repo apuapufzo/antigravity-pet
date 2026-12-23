@@ -224,7 +224,7 @@ async function main() {
         invocationNum: typeof payload.invocationNum === "number" ? payload.invocationNum : null,
         terminationReason: payload.terminationReason || "",
         error: payload.error || "",
-        fullyIdle: Boolean(payload.fullyIdle),
+        fullyIdle: typeof payload.fullyIdle === "boolean" ? payload.fullyIdle : undefined,
         ts: Date.now(),
       };
       persistEvent(eventObj);

@@ -200,14 +200,14 @@ function render(force = false): void {
 
   if (mCfg.showTokensInHover) {
     const cs = metrics?.currentSession.tokens;
-    const csText = cs
-      ? `${fmtTok(cs.inputTokens + cs.outputTokens)} (缓存 ${cs.cacheHitRate}%)`
-      : "—";
+    const csTotal = cs ? cs.inputTokens + cs.cacheReadTokens + cs.outputTokens : 0;
+    const csText = cs ? `${fmtTok(csTotal)} (缓存 ${cs.cacheHitRate}%)` : "—";
     metricRows.push(
       `<div class="row"><span class="row-label">会话用量</span><span class="row-val">${csText}</span></div>`,
     );
     const td = metrics?.today;
-    const tdText = td ? `${fmtTok(td.inputTokens + td.outputTokens)} (${td.turns} 轮)` : "0";
+    const tdTotal = td ? td.inputTokens + td.cacheReadTokens + td.outputTokens : 0;
+    const tdText = td ? `${fmtTok(tdTotal)} (${td.turns} 次)` : "0";
     metricRows.push(
       `<div class="row"><span class="row-label">今日累计</span><span class="row-val">${tdText}</span></div>`,
     );

@@ -155,6 +155,53 @@ export function calcCacheHitRate(inputTokens: number, cacheReadTokens: number): 
   return Math.round((cacheReadTokens / denom) * 1000) / 10;
 }
 
+/** 今日真实用量聚合结果（与「用量统计 → 今天」严格同源） */
+export interface TodayUsageTotals {
+  date: string;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  calls: number;
+}
+
+/**
+ * 按本地今日 00:00 边界汇总已去重调用记录的真实 Token 与调用次数。
+ * @param entries 已按 conversationId:stepIndex 去重的调用记录列表
+ * @param nowMs 可选参考时间戳（默认 Date.now()）
+ * @returns 今日日期键与真实 Token / 调用次数汇总
+ */
+export function computeTodayTotalsFromEntries(
+  entries: ReadonlyArray<{
+    timestamp: number;
+    inputTokens: number;
+    cacheReadTokens: number;
+    outputTokens: number;
+  }>,
+  nowMs = Date.now(),
+): TodayUsageTotals {
+  const todayStart = new Date(nowMs);
+  todayStart.setHours(0, 0, 0, 0);
+  const startMs = todayStart.getTime();
+  let inputTokens = 0;
+  let cacheReadTokens = 0;
+  let outputTokens = 0;
+  let calls = 0;
+  for (const entry of entries) {
+    if (entry.timestamp < startMs) continue;
+    inputTokens += entry.inputTokens;
+    cacheReadTokens += entry.cacheReadTokens;
+    outputTokens += entry.outputTokens;
+    calls += 1;
+  }
+  return {
+    date: formatDayKey(nowMs),
+    inputTokens,
+    cacheReadTokens,
+    outputTokens,
+    calls,
+  };
+}
+
 /**
  * 从本机官方 pricing_catalog.json 加载模型百万 Token 定价表。
  * @returns 模型 ID（小写）到 ModelPricing 的映射表
@@ -1240,6 +1287,17 @@ export class StatsStore {
   buildStatsSnapshot(window: StatsWindowKey, forceRescan = false): UsageStatsSnapshot {
     this.scanTranscripts(forceRescan);
     return this.buildStatsSnapshotFromCache(window);
+  }
+
+  /**
+   * 基于当前已合并缓存快速汇总今日（>= 本地 00:00）的真实 Token 与调用次数（不触盘），
+   * 作为浮卡、托盘与监控概览的单一事实源，与「用量统计 → 今天」严格一致。
+   * @param nowMs 可选参考时间戳（默认 Date.now()）
+   * @returns 今日日期键与去重后的真实用量汇总
+   */
+  getTodayTotals(nowMs = Date.now()): TodayUsageTotals {
+    const { entries } = this.collectMergedEntries();
+    return computeTodayTotalsFromEntries(entries, nowMs);
   }
 
   /**

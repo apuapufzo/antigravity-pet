@@ -40,6 +40,8 @@ let latestState: PetStatePayload = {
 };
 let hideTimer: number | null = null;
 let mouseEventsIgnored = true;
+let isHovering = false;
+let isDragging = false;
 
 /**
  * 同步输入框吉祥物浮窗的鼠标穿透状态（去重避免重复 IPC）。
@@ -62,14 +64,15 @@ function positionBubble(): void {
 }
 
 /**
- * 应用吉祥物不透明度。
+ * 按当前状态与交互态应用吉祥物不透明度（休眠时按 sleepOpacity 衰减；鼠标悬停或拖拽期间恢复为活动透明度）。
  * @param state 当前有效状态
  * @returns 无返回值
  */
 function applyOpacity(state: PetStateName): void {
   if (!config) return;
   const base = config.promptMascot.opacity;
-  const eff = state === "sleep" ? base * config.promptMascot.sleepOpacity : base;
+  const shouldDim = state === "sleep" && !isHovering && !isDragging;
+  const eff = shouldDim ? base * config.promptMascot.sleepOpacity : base;
   canvas.style.opacity = String(Math.max(0.05, Math.min(1, eff)));
 }
 
@@ -141,7 +144,6 @@ function renderBubble(payload: PetStatePayload, force = false): void {
 function bindInteractions(): void {
   let pointerDown = false;
   let posReady = false;
-  let dragging = false;
   let startScreenX = 0;
   let startScreenY = 0;
   let winStartX = 0;
@@ -151,24 +153,30 @@ function bindInteractions(): void {
   let lastPlainClickAt = 0;
   const DOUBLE_CLICK_WINDOW_MS = 300;
 
-  /** 重置拖拽状态，避免跨窗失焦导致后续点击无响应 */
+  /** 重置拖拽状态，避免跨窗失焦导致后续点击无响应，并同步悬停透明度 */
   const resetPointerState = (): void => {
-    const wasDragging = dragging;
+    const wasDragging = isDragging;
     pointerDown = false;
     posReady = false;
-    dragging = false;
+    isDragging = false;
     lastPlainClickAt = 0;
     if (wasDragging) {
       void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
-      setMouseIgnore(true);
+      if (!canvas.matches(":hover")) {
+        isHovering = false;
+        setMouseIgnore(true);
+      }
+    } else if (!canvas.matches(":hover")) {
+      isHovering = false;
     }
+    applyOpacity(latestState.state);
   };
 
   canvas.addEventListener("mousedown", async (e) => {
     if (e.button === 2) return;
     pointerDown = true;
     posReady = false;
-    dragging = false;
+    isDragging = false;
     startScreenX = e.screenX;
     startScreenY = e.screenY;
     const pos = await bridge.getWindowPosition("mascot");
@@ -190,11 +198,12 @@ function bindInteractions(): void {
     if (!pointerDown || !posReady) return;
     const dx = e.screenX - startScreenX;
     const dy = e.screenY - startScreenY;
-    if (!dragging && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
-      dragging = true;
+    if (!isDragging && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
+      isDragging = true;
+      applyOpacity(latestState.state);
       void bridge.setHoverCardVisible("mascot", false);
     }
-    if (dragging) {
+    if (isDragging) {
       lastTargetX = winStartX + dx;
       lastTargetY = winStartY + dy;
       void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, false);
@@ -205,10 +214,15 @@ function bindInteractions(): void {
     if (!pointerDown) return;
     pointerDown = false;
     posReady = false;
-    if (dragging) {
-      dragging = false;
+    if (isDragging) {
+      isDragging = false;
       lastPlainClickAt = 0;
       void bridge.movePetWindow("mascot", lastTargetX, lastTargetY, true);
+      isHovering = e.target === canvas || canvas.matches(":hover");
+      if (!isHovering) {
+        setMouseIgnore(true);
+      }
+      applyOpacity(latestState.state);
       return;
     }
     if (e.button !== 0) return;
@@ -254,19 +268,27 @@ function bindInteractions(): void {
   });
 
   canvas.addEventListener("mouseenter", () => {
+    isHovering = true;
     setMouseIgnore(false);
+    applyOpacity(latestState.state);
     renderBubble(latestState, true);
   });
 
   canvas.addEventListener("mousemove", () => {
+    if (!isHovering) {
+      isHovering = true;
+      applyOpacity(latestState.state);
+    }
     if (mouseEventsIgnored) {
       setMouseIgnore(false);
     }
   });
 
   canvas.addEventListener("mouseleave", () => {
-    if (!dragging) {
+    isHovering = false;
+    if (!isDragging) {
       setMouseIgnore(true);
+      applyOpacity(latestState.state);
     }
   });
 

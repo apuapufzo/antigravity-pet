@@ -520,11 +520,15 @@ export interface SessionSnapshot {
   transcriptPath?: string;
   lastUserInput?: string;
   error?: string;
-  /** 最近一次 PreInvocation 时间戳（ms） */
+  /** 最近一次 PreInvocation 时间戳（ms，单次唤醒起点，用于首字响应与生成速率） */
   invocationStartedAt?: number;
+  /** 本轮用户请求的总体开始时间戳（ms，跨后台任务异步唤醒持续累计至 fullyIdle） */
+  turnStartedAt?: number;
+  /** 上一次 Stop 时是否仍有后台任务/子代理在运行（fullyIdle === false） */
+  hasBackgroundTasks?: boolean;
   /** 最近一次首次响应耗时（ms，从 PreInvocation 到首个工具/响应落盘） */
   firstResponseMs?: number;
-  /** 最近一轮总耗时（ms） */
+  /** 最近一轮总耗时（ms，含后台长任务等待与续跑） */
   lastTurnDurationMs?: number;
   /** 最近一轮端到端平均生成速率（tok/s） */
   lastTokensPerSec?: number;

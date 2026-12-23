@@ -25,10 +25,18 @@ import {
   computeEffectiveState,
   extractStructuredQuestions,
   extractToolCommandPreview,
+  formatDurationCompact,
+  SessionStateServer,
 } from "../electron/ipc-server";
-import { computeContextMetrics, parseAgyUsageOutput, parseTranscriptMetrics } from "../electron/metrics";
+import {
+  computeContextMetrics,
+  MetricsManager,
+  parseAgyUsageOutput,
+  parseTranscriptMetrics,
+} from "../electron/metrics";
 import {
   calcCacheHitRate,
+  computeTodayTotalsFromEntries,
   estimateCallCostUsd,
   parseTranscriptEntries,
   parseTranscriptEntriesAsync,
@@ -1194,5 +1202,160 @@ describe("待确认选项预览与工具审批 Hook 超时配置", () => {
     expect(fs.existsSync(pluginDir)).toBe(false);
 
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it("跨后台任务异步唤醒应累计整轮总耗时并在未完全空闲时保持运行态", () => {
+    expect(formatDurationCompact(11_200)).toBe("11.2s");
+    expect(formatDurationCompact(60_000)).toBe("1m");
+    expect(formatDurationCompact(195_000)).toBe("3m 15s");
+    expect(formatDurationCompact(3_720_000)).toBe("1h 2m");
+
+    const transcriptDurations: Array<number | undefined> = [];
+    const server = new SessionStateServer(300, {
+      onStateChanged: () => {},
+      onSessionMetaUpdate: () => {},
+      onTranscriptUpdate: (p) => {
+        transcriptDurations.push(p.turnDurationMs);
+        return {};
+      },
+      onAttentionRequired: () => {},
+      onAttentionCleared: () => {},
+    });
+
+    const t0 = 1_700_000_000_000;
+    // 第 1 次唤醒：发起后台构建，Stop 时 fullyIdle=false
+    server.handleEvent({
+      hookEventName: "PreInvocation",
+      conversationId: "conv-bg",
+      lastUserInput: "帮我打包发布",
+      ts: t0,
+    });
+    const mid = server.handleEvent({
+      hookEventName: "Stop",
+      conversationId: "conv-bg",
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: false,
+      ts: t0 + 11_200,
+    });
+    expect(mid.state).toBe("running");
+    expect(mid.toolDetail).toBe("后台任务运行中…");
+    expect(mid.hasBackgroundTasks).toBe(true);
+    expect(mid.turnStartedAt).toBe(t0);
+
+    // 后台任务 3 分钟后结束唤醒第 2 次 PreInvocation，8 秒后最终 fullyIdle=true 完成
+    server.handleEvent({
+      hookEventName: "PreInvocation",
+      conversationId: "conv-bg",
+      lastUserInput: "帮我打包发布",
+      ts: t0 + 187_000,
+    });
+    const done = server.handleEvent({
+      hookEventName: "Stop",
+      conversationId: "conv-bg",
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      ts: t0 + 195_000,
+    });
+    expect(done.state).toBe("ready");
+    expect(done.toolDetail).toBe("已完成 (3m 15s)");
+    expect(done.lastTurnDurationMs).toBe(195_000);
+    expect(done.hasBackgroundTasks).toBe(false);
+    expect(done.turnStartedAt).toBeUndefined();
+    // 传给指标速率计算的仍是最后单次唤醒耗时（8s），不会被后台等待稀释 tok/s
+    expect(transcriptDurations[transcriptDurations.length - 1]).toBe(8_000);
+
+    // 新一轮用户提问应重新开始计时（不粘连上一轮）
+    server.handleEvent({
+      hookEventName: "PreInvocation",
+      conversationId: "conv-bg",
+      lastUserInput: "下一个新问题",
+      ts: t0 + 300_000,
+    });
+    const nextDone = server.handleEvent({
+      hookEventName: "Stop",
+      conversationId: "conv-bg",
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      ts: t0 + 306_500,
+    });
+    expect(nextDone.toolDetail).toBe("已完成 (6.5s)");
+    expect(nextDone.lastTurnDurationMs).toBe(6_500);
+  });
+
+  it("今日累计应严格按本地今日 00:00 边界单一事实源汇总且跨重启不重复叠加", () => {
+    const now = new Date(2026, 11, 23, 16, 10, 0).getTime();
+    const yesterday = new Date(2026, 11, 22, 23, 55, 0).getTime();
+    const todayMorning = new Date(2026, 11, 23, 9, 30, 0).getTime();
+    const todayAfternoon = new Date(2026, 11, 23, 15, 0, 0).getTime();
+
+    const totals = computeTodayTotalsFromEntries(
+      [
+        { timestamp: yesterday, inputTokens: 1_000_000, cacheReadTokens: 9_000_000, outputTokens: 50_000 },
+        { timestamp: todayMorning, inputTokens: 100_000, cacheReadTokens: 2_000_000, outputTokens: 10_000 },
+        { timestamp: todayAfternoon, inputTokens: 50_000, cacheReadTokens: 1_500_000, outputTokens: 5_000 },
+      ],
+      now,
+    );
+    expect(totals).toEqual({
+      date: "2026-12-23",
+      inputTokens: 150_000,
+      cacheReadTokens: 3_500_000,
+      outputTokens: 15_000,
+      calls: 2,
+    });
+
+    // 验证 MetricsManager 仅接收 setTodayTotals 单一事实源，重复 recordSessionTranscript 不会叠加历史全量
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-pet-today-"));
+    const trPath = path.join(tmpDir, "transcript.jsonl");
+    fs.writeFileSync(
+      trPath,
+      [
+        JSON.stringify({
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-neon-high",
+          input_tokens: 1000,
+          cache_read_tokens: 9000,
+          output_tokens: 200,
+          created_at: new Date(yesterday).toISOString(),
+        }),
+        JSON.stringify({
+          step_index: 2,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-neon-high",
+          input_tokens: 500,
+          cache_read_tokens: 4500,
+          output_tokens: 100,
+          created_at: new Date(todayAfternoon).toISOString(),
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    const mgr = new MetricsManager(() => {});
+    mgr.setTodayTotals({
+      date: totals.date,
+      inputTokens: totals.inputTokens,
+      cacheReadTokens: totals.cacheReadTokens,
+      outputTokens: totals.outputTokens,
+      turns: totals.calls,
+    });
+    mgr.recordSessionTranscript({ conversationId: "conv-old", transcriptPath: trPath });
+    mgr.recordSessionTranscript({ conversationId: "conv-old", transcriptPath: trPath });
+
+    const snap = mgr.getSnapshot();
+    expect(snap.today).toEqual({
+      date: "2026-12-23",
+      inputTokens: 150_000,
+      cacheReadTokens: 3_500_000,
+      outputTokens: 15_000,
+      turns: 2,
+    });
+    // 当前会话仍正常展示累计与缓存命中率
+    expect(snap.currentSession.tokens?.inputTokens).toBe(1500);
+    expect(snap.currentSession.tokens?.cacheReadTokens).toBe(13500);
+    expect(snap.currentSession.tokens?.outputTokens).toBe(300);
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });

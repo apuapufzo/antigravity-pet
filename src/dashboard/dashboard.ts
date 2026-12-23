@@ -1188,13 +1188,13 @@ function renderMetrics(snap: MetricsSnapshot): void {
   byId<HTMLElement>("m-speed").textContent =
     cs.lastTokensPerSec != null ? `${cs.lastTokensPerSec} tok/s` : "—";
   byId<HTMLElement>("m-session-tok").textContent = cs.tokens
-    ? fmtTokens(cs.tokens.inputTokens + cs.tokens.outputTokens)
+    ? fmtTokens(cs.tokens.inputTokens + cs.tokens.cacheReadTokens + cs.tokens.outputTokens)
     : "—";
   byId<HTMLElement>("m-cache-rate").textContent = cs.tokens ? `${cs.tokens.cacheHitRate}%` : "—";
   byId<HTMLElement>("m-today-tok").textContent = fmtTokens(
-    snap.today.inputTokens + snap.today.outputTokens,
+    snap.today.inputTokens + snap.today.cacheReadTokens + snap.today.outputTokens,
   );
-  byId<HTMLElement>("m-today-turns").textContent = `${snap.today.turns} 轮`;
+  byId<HTMLElement>("m-today-turns").textContent = `${snap.today.turns} 次`;
 }
 
 /**

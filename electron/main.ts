@@ -672,7 +672,7 @@ function rebuildTrayMenu(): void {
       });
     }
     if (cs.tokens) {
-      const total = cs.tokens.inputTokens + cs.tokens.outputTokens;
+      const total = cs.tokens.inputTokens + cs.tokens.cacheReadTokens + cs.tokens.outputTokens;
       template.push({
         label: `当前会话：${formatTokensCompact(total)} tok · 缓存 ${cs.tokens.cacheHitRate}%`,
         enabled: false,
@@ -686,9 +686,10 @@ function rebuildTrayMenu(): void {
         enabled: false,
       });
     }
-    const todayTotal = metrics.today.inputTokens + metrics.today.outputTokens;
+    const todayTotal =
+      metrics.today.inputTokens + metrics.today.cacheReadTokens + metrics.today.outputTokens;
     template.push({
-      label: `今日累计：${formatTokensCompact(todayTotal)} tok（${metrics.today.turns} 轮）`,
+      label: `今日累计：${formatTokensCompact(todayTotal)} tok（${metrics.today.turns} 次）`,
       enabled: false,
     });
   }
@@ -886,6 +887,22 @@ function scheduleTrayRebuild(): void {
 }
 
 /**
+ * 将 statsStore 按真实时间戳汇总的今日用量同步至 metricsManager，确保浮卡、托盘与用量统计页严格同源一致。
+ * @returns 无返回值
+ */
+function syncTodayMetricsFromStats(): void {
+  if (!statsStore || !metricsManager) return;
+  const t = statsStore.getTodayTotals();
+  metricsManager.setTodayTotals({
+    date: t.date,
+    inputTokens: t.inputTokens,
+    cacheReadTokens: t.cacheReadTokens,
+    outputTokens: t.outputTokens,
+    turns: t.calls,
+  });
+}
+
+/**
  * 按配置的实时监控刷新频率，仅异步检查活跃会话对应的 transcript 变动，不阻塞主线程。
  * @param intervalSeconds 刷新间隔（秒）
  * @returns 无返回值
@@ -908,6 +925,7 @@ function restartMetricsRefreshTimer(intervalSeconds: number): void {
           "calls:updated",
           statsStore.getRecentCalls(currentConfig.metrics.recentCallsLimit),
         );
+        syncTodayMetricsFromStats();
         syncGrowthSnapshot(true);
       }
     });
@@ -1295,13 +1313,20 @@ function registerIpcHandlers(): void {
   ipcMain.handle("calls:refresh", async () => {
     await statsStore.scanTranscriptsAsync(false);
     const list = statsStore.getRecentCalls(currentConfig.metrics.recentCallsLimit);
+    syncTodayMetricsFromStats();
     windowManager.broadcast("calls:updated", list);
     return list;
   });
   ipcMain.handle(
     "stats:get",
-    async (_e, payload: { window: StatsWindowKey; forceRescan?: boolean }) =>
-      statsStore.buildStatsSnapshotAsync(payload.window, Boolean(payload.forceRescan)),
+    async (_e, payload: { window: StatsWindowKey; forceRescan?: boolean }) => {
+      const snap = await statsStore.buildStatsSnapshotAsync(
+        payload.window,
+        Boolean(payload.forceRescan),
+      );
+      syncTodayMetricsFromStats();
+      return snap;
+    },
   );
   ipcMain.handle("attention:get", () => pendingAttention);
   ipcMain.handle("attention:dismiss", () => {
@@ -2000,6 +2025,7 @@ app.whenReady().then(() => {
           "calls:updated",
           statsStore.getRecentCalls(currentConfig.metrics.recentCallsLimit),
         );
+        syncTodayMetricsFromStats();
         syncGrowthSnapshot(true);
       }
       return {
@@ -2036,6 +2062,7 @@ app.whenReady().then(() => {
   registerIpcHandlers();
   stateServer.start();
   windowTracker.start();
+  syncTodayMetricsFromStats();
   metricsManager.startQuotaPolling(currentConfig.metrics.pollIntervalMinutes);
   restartMetricsRefreshTimer(currentConfig.metrics.metricsRefreshSeconds);
   syncWellnessTimer();
@@ -2127,6 +2154,7 @@ app.whenReady().then(() => {
   // 延迟异步预热全量 transcript 缓存与官方模型列表，确保主窗口秒开零阻塞
   setTimeout(() => {
     void statsStore.scanTranscriptsAsync(false).then(() => {
+      syncTodayMetricsFromStats();
       windowManager.broadcast(
         "calls:updated",
         statsStore.getRecentCalls(currentConfig.metrics.recentCallsLimit),
